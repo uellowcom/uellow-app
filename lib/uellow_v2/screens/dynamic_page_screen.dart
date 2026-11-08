@@ -217,6 +217,9 @@ Widget _renderBlock(BuildContext c, Map<String, dynamic> b, DynTheme t) {
     case 'bestsellers': inner = BestsellersBlock(p: p, data: data, t: t, ar: ar); break;
     case 'scratch':    inner = ScratchBlock(p: p, data: data, t: t, ar: ar); break;
     case 'elevenele_hero': inner = ElevenEleHero(p: p, t: t, ar: ar); break;
+    case 'expert_picks':   inner = ExpertPicksBlock(p: p, data: data, t: t, ar: ar); break;
+    case 'build_kit':      inner = BuildKitBlock(p: p, data: data, t: t, ar: ar); break;
+    case 'community_ugc':  inner = CommunityPicksBlock(p: p, data: data, t: t, ar: ar); break;
     case 'deal_of_day':    inner = DealOfDayBlock(p: p, data: data, t: t, ar: ar); break;
     case 'banner-1':   inner = _Banner1(p: p, t: t, ar: ar); break;
     case 'banner-2':   inner = _BannerMulti(p: p, t: t, columns: 2); break;

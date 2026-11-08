@@ -4665,13 +4665,11 @@ class _StoryBubblesBlockState extends State<StoryBubblesBlock> {
                     image: (prodImgs.isEmpty && img.isNotEmpty)
                         ? DecorationImage(image: CachedNetworkImageProvider(img), fit: BoxFit.cover)
                         : null,
-                    boxShadow: (showRings && hasStory) ? [
+                    // v2.2.185 — إطار ملوّن حول كل دائرة (مطابقة للموكاب)
+                    boxShadow: showRings ? [
                       BoxShadow(color: ringColor, blurRadius: 0, spreadRadius: 2.5),
                       const BoxShadow(color: Colors.white, blurRadius: 0, spreadRadius: 4.5),
-                    ] : (showRings ? [
-                      BoxShadow(color: ringColor.withValues(alpha: .35), blurRadius: 0, spreadRadius: 2.5),
-                      const BoxShadow(color: Colors.white, blurRadius: 0, spreadRadius: 4.5),
-                    ] : null),
+                    ] : null,
                   ),
                   alignment: Alignment.center,
                   child: prodImgs.isNotEmpty
@@ -6521,9 +6519,14 @@ class _SmartCategoriesBlockState extends State<SmartCategoriesBlock> {
   Widget build(BuildContext context) {
     if (_loading || _items.isEmpty) return const SizedBox.shrink();
     final ar = widget.ar;
+    // حجم الأيقونة لضبط ارتفاع الخلية بدقّة (بدل childAspectRatio الثابت الذي كان يصنع فراغًا)
+    final sz = ((widget.p['icon_size'] as num?)?.toDouble() ?? 56)
+        .clamp(40, 90).toDouble();
+    final rowGap = ((widget.p['row_gap'] as num?)?.toDouble() ?? 8)
+        .clamp(0, 24).toDouble();
     return Container(
       color: UellowColors.bg,
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 2),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         GridView.builder(
           shrinkWrap: true,
@@ -6533,9 +6536,9 @@ class _SmartCategoriesBlockState extends State<SmartCategoriesBlock> {
             crossAxisCount:
                 (int.tryParse((widget.p['columns'] ?? '5').toString()) ?? 5)
                     .clamp(3, 6),
-            mainAxisSpacing: ((widget.p['row_gap'] as num?)?.toDouble() ?? 14),
+            mainAxisSpacing: rowGap,
             crossAxisSpacing: 2,
-            childAspectRatio: 0.64,
+            mainAxisExtent: sz + 32,
           ),
           itemCount: _items.length,
           itemBuilder: (_, i) => _circle(_items[i], ar),
@@ -6922,6 +6925,72 @@ class _ScratchBlockState extends State<ScratchBlock> {
     final img = (prod['image'] as String?) ?? '';
     const org = Color(0xFFE85F00);
     const save = Color(0xFF17A05F);
+    const double scratchW = 120, scratchH = 74;
+
+    Widget hintOrCode() {
+      if (_code == null) {
+        return Text(
+            widget.ar ? 'اكشف لتعرف خصمك السرّي' : 'Scratch to reveal your discount',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+                fontFamily: 'Tajawal', color: Color(0xFF78736A), fontSize: 10.5));
+      }
+      return GestureDetector(
+        onTap: () {
+          Clipboard.setData(ClipboardData(text: _code!));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(widget.ar ? 'تم نسخ الكود' : 'Code copied'),
+              duration: const Duration(seconds: 1)));
+        },
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(
+              child: Text(_code!,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontFamily: 'Tajawal', color: save,
+                      fontWeight: FontWeight.w900, fontSize: 12.5, letterSpacing: .5)),
+            ),
+            const SizedBox(width: 4),
+            const Icon(Icons.copy, size: 13, color: save),
+          ]),
+          const SizedBox(height: 2),
+          Text(
+              widget.ar
+                  ? '${_applied ? "✓ طُبّق · " : ""}خصم ${_ar(_pct)}٪ · صالح ٧ أيام'
+                  : '${_applied ? "✓ applied · " : ""}${_pct}% off · 7 days',
+              style: const TextStyle(
+                  fontFamily: 'Tajawal', color: Color(0xFF78736A), fontSize: 9.5)),
+        ]),
+      );
+    }
+
+    Widget prizeBox() {
+      Widget content;
+      if (_loading) {
+        content = const SizedBox(
+            width: 20, height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white));
+      } else if (_code != null) {
+        content = Text(widget.ar ? 'خصم ${_ar(_pct)}٪' : '${_pct}% OFF',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                fontFamily: 'Tajawal', color: Colors.white,
+                fontWeight: FontWeight.w900, fontSize: 15));
+      } else {
+        content = Text(widget.ar ? '🎁 خصم مفاجأة' : '🎁 Surprise',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                fontFamily: 'Tajawal', color: Colors.white,
+                fontWeight: FontWeight.w900, fontSize: 13));
+      }
+      return Container(
+          width: scratchW, height: scratchH,
+          decoration: BoxDecoration(
+              color: save, borderRadius: BorderRadius.circular(12)),
+          alignment: Alignment.center, child: content);
+    }
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 2, 14, 0),
@@ -6932,133 +7001,73 @@ class _ScratchBlockState extends State<ScratchBlock> {
           border: Border.all(color: const Color(0xFFE9E6DF)),
         ),
         padding: const EdgeInsets.all(14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          // header: product + hint
-          Row(children: [
-            GestureDetector(
-              onTap: () {
-                final pid = prod['id'];
-                if (pid is num) UellowRouter.goProduct(context, pid.toInt());
-              },
-              child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                width: 56,
-                height: 56,
-                color: const Color(0xFFF5F3EC),
-                child: img.isNotEmpty
-                    ? CachedNetworkImage(imageUrl: img, fit: BoxFit.contain)
-                    : const Icon(Icons.card_giftcard, color: org),
-              ),
-            )),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800, fontSize: 12.5, height: 1.3)),
-                const SizedBox(height: 2),
-                Text(widget.ar ? 'اخدش البطاقة لتكشف خصمك على هذا المنتج' : 'Scratch to reveal your discount',
-                    style: const TextStyle(
-                        color: Color(0xFF78736A), fontSize: 10.5)),
-              ]),
-            ),
-          ]),
-          const SizedBox(height: 11),
-          // scratch panel
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: SizedBox(
-              height: 100,
-              child: LayoutBuilder(builder: (ctx, cons) {
-                final size = Size(cons.maxWidth, 100);
-                return Stack(children: [
-                  // prize underneath
-                  Positioned.fill(
+        child: SizedBox(
+          height: scratchH,
+          child: Stack(children: [
+            // النص يمينًا (RTL): صورة + اسم + تلميح/كود — نترك مساحة لكرت الخدش
+            PositionedDirectional(
+              start: 0, end: scratchW + 12, top: 0, bottom: 0,
+              child: Row(children: [
+                GestureDetector(
+                  onTap: () {
+                    final pid = prod['id'];
+                    if (pid is num) UellowRouter.goProduct(context, pid.toInt());
+                  },
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
                     child: Container(
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                            colors: [Color(0xFFFFF7E6), Color(0xFFFFE9C7)]),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                          widget.ar ? '🎁 خصم مفاجأة!' : '🎁 Surprise discount!',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              color: org, fontWeight: FontWeight.w900, fontSize: 17)),
+                      width: 66, height: 66, color: const Color(0xFFF5F3EC),
+                      child: img.isNotEmpty
+                          ? CachedNetworkImage(imageUrl: img, fit: BoxFit.contain)
+                          : const Icon(Icons.card_giftcard, color: org),
                     ),
                   ),
-                  // foil overlay
-                  if (!_done)
-                    Positioned.fill(
-                      child: GestureDetector(
-                        onPanStart: (d) => _add(d.localPosition, size),
-                        onPanUpdate: (d) => _add(d.localPosition, size),
-                        child: CustomPaint(
-                            painter: _ScratchPainter(_pts, widget.ar),
-                            size: size),
-                      ),
-                    ),
-                ]);
-              }),
-            ),
-          ),
-          // result
-          if (_code != null) ...[
-            const SizedBox(height: 11),
-            Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFFEAFAF1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                    color: save, width: 1, style: BorderStyle.solid),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-              child: Row(children: [
-                const Text('🎉', style: TextStyle(fontSize: 24)),
-                const SizedBox(width: 10),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(_code!,
-                            style: const TextStyle(
-                                color: save,
-                                fontWeight: FontWeight.w900,
-                                fontSize: 16,
-                                letterSpacing: 1)),
-                        Text(
-                            widget.ar
-                                ? '${_applied ? "✓ طُبّق على سلّتك · " : ""}خصم ${_ar(_pct)}٪ · صالح ٧ أيام'
-                                : '${_applied ? "✓ applied to cart · " : ""}${_pct}% off · 7 days',
-                            style: const TextStyle(
-                                color: Color(0xFF78736A), fontSize: 10.5)),
-                      ]),
-                ),
-                if (!_applied)
-                  TextButton(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: _code!));
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text(widget.ar ? 'تم نسخ الكود' : 'Code copied'),
-                          duration: const Duration(seconds: 1)));
-                    },
-                    style: TextButton.styleFrom(
-                        backgroundColor: save,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 13, vertical: 8),
-                        minimumSize: Size.zero),
-                    child: Text(widget.ar ? 'انسخ' : 'Copy',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w900, fontSize: 11.5)),
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name,
+                          maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontFamily: 'Tajawal', fontWeight: FontWeight.w800,
+                              fontSize: 12.5, height: 1.25, color: Color(0xFF1A1710))),
+                      const SizedBox(height: 3),
+                      hintOrCode(),
+                    ],
                   ),
+                ),
               ]),
             ),
-          ],
-        ]),
+            // كرت الخدش يسارًا (RTL)
+            PositionedDirectional(
+              end: 0, top: 0, bottom: 0,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  width: scratchW, height: scratchH,
+                  child: Stack(children: [
+                    Positioned.fill(child: prizeBox()),
+                    if (!_done)
+                      Positioned.fill(
+                        child: GestureDetector(
+                          onPanStart: (d) =>
+                              _add(d.localPosition, const Size(scratchW, scratchH)),
+                          onPanUpdate: (d) =>
+                              _add(d.localPosition, const Size(scratchW, scratchH)),
+                          child: CustomPaint(
+                              painter: _ScratchPainter(_pts, widget.ar),
+                              size: const Size(scratchW, scratchH)),
+                        ),
+                      ),
+                  ]),
+                ),
+              ),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -7072,26 +7081,33 @@ class _ScratchPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
     canvas.saveLayer(rect, Paint());
-    final shader = const LinearGradient(
-            colors: [Color(0xFFFFD60A), Color(0xFFFF7A00)])
-        .createShader(rect);
-    canvas.drawRect(rect, Paint()..shader = shader);
+    // رقائق مخطّطة 45° أصفر/برتقالي (كل 8px) كما في الموكاب
+    canvas.drawRect(rect, Paint()..color = const Color(0xFFFFC400));
+    final stripe = Paint()
+      ..color = const Color(0xFFFF7A00)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 8;
+    final diag = size.width + size.height;
+    for (double i = -size.height; i < diag; i += 16) {
+      canvas.drawLine(
+          Offset(i, 0), Offset(i + size.height, size.height), stripe);
+    }
     final tp = TextPainter(
       text: TextSpan(
-          text: ar ? '✨ اخدش هنا لكشف الخصم' : '✨ Scratch here',
+          text: ar ? '✨ اكشط هنا\nخصم مفاجأة' : '✨ Scratch here\nSurprise',
           style: const TextStyle(
-              color: Color(0xDD1A1205),
-              fontWeight: FontWeight.w900,
-              fontSize: 14)),
+              fontFamily: 'Tajawal', color: Color(0xFF1A1205),
+              fontWeight: FontWeight.w900, fontSize: 10.5, height: 1.25)),
+      textAlign: TextAlign.center,
       textDirection: TextDirection.rtl,
-    )..layout(maxWidth: size.width);
+    )..layout(maxWidth: size.width - 6);
     tp.paint(canvas,
         Offset((size.width - tp.width) / 2, (size.height - tp.height) / 2));
     final clear = Paint()
       ..blendMode = BlendMode.clear
       ..style = PaintingStyle.fill;
     for (final p in points) {
-      canvas.drawCircle(p, 18, clear);
+      canvas.drawCircle(p, 15, clear);
     }
     canvas.restore();
   }
@@ -7254,10 +7270,11 @@ class _ElevenEleHeroState extends State<ElevenEleHero> {
             Text(eyebrow,
                 textAlign: TextAlign.center,
                 style: TextStyle(
+                    fontFamily: 'Tajawal',
                     color: eyeC,
                     fontWeight: FontWeight.w900,
-                    fontSize: 10,
-                    letterSpacing: 4)),
+                    fontSize: ar ? 11.5 : 10,
+                    letterSpacing: ar ? 0 : 4)),
             const SizedBox(height: 4),
             ShaderMask(
               shaderCallback: (r) =>
@@ -7636,6 +7653,542 @@ class _DealOfDayState extends State<DealOfDayBlock> {
             ),
           ]),
         ),
+      ),
+    );
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// v2.2.186 — بلوكات جديدة مطابقة للموكاب «البلوكات المعتمدة»:
+// ترشيح فريق يلو / جهّز باقتك / اختيار المجتمع.
+// ═══════════════════════════════════════════════════════════════════════
+
+// هيدر قسم موحّد: شريط مائل + سطر علوي صغير (برتقالي) + عنوان، بخط Tajawal.
+Widget _mockSectionHeader(bool ar, Map p,
+    {required String eyebrowAr, required String eyebrowEn,
+    required String titleAr, required String titleEn,
+    String? moreAr, String? moreEn}) {
+  if (p['show_title'] == false) return const SizedBox.shrink();
+  final eb = (ar ? (p['eyebrowAr'] ?? eyebrowAr) : (p['eyebrowEn'] ?? eyebrowEn))
+      .toString();
+  final tt =
+      (ar ? (p['titleAr'] ?? titleAr) : (p['titleEn'] ?? titleEn)).toString();
+  final more = moreAr == null
+      ? null
+      : (ar ? (p['moreAr'] ?? moreAr) : (p['moreEn'] ?? moreEn)).toString();
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+    child: Row(children: [
+      Container(
+          width: 4, height: 20,
+          margin: const EdgeInsetsDirectional.only(end: 8),
+          decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                  colors: [Color(0xFFFFC400), Color(0xFFFF8A00)]),
+              borderRadius: BorderRadius.circular(3))),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (eb.isNotEmpty)
+            Text(eb,
+                style: const TextStyle(
+                    fontFamily: 'Tajawal', fontSize: 9.5,
+                    fontWeight: FontWeight.w900, color: Color(0xFFFF7A00))),
+          Text(tt,
+              style: const TextStyle(
+                  fontFamily: 'Tajawal', fontSize: 15.5,
+                  fontWeight: FontWeight.w900, color: Color(0xFF1A1710))),
+        ]),
+      ),
+      if (more != null && more.isNotEmpty)
+        Text(more,
+            style: const TextStyle(
+                fontFamily: 'Tajawal', fontSize: 11.5,
+                fontWeight: FontWeight.w800, color: Color(0xFFFF7A00))),
+    ]),
+  );
+}
+
+String _cardName(Map<String, dynamic> m, bool ar) {
+  try {
+    return UellowProductCard.fromJson(m).name.current(ar ? 'ar' : 'en');
+  } catch (_) {}
+  final n = m['name'];
+  if (n is Map) {
+    return (ar ? n['ar'] : n['en'])?.toString() ?? n['en']?.toString() ?? '';
+  }
+  return '${n ?? ''}';
+}
+
+int? _cardId(Map<String, dynamic> m) {
+  final v = m['id'];
+  if (v is num) return v.toInt();
+  return int.tryParse('${v ?? ''}');
+}
+
+// ───────────────── ترشيح فريق يلو (expert_picks) ─────────────────
+class ExpertPicksBlock extends StatelessWidget {
+  const ExpertPicksBlock(
+      {super.key, required this.p, required this.data, required this.t, required this.ar});
+  final Map<String, dynamic> p;
+  final Map<String, dynamic> data;
+  final DynTheme t;
+  final bool ar;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = (data['items'] as List?)
+            ?.map((e) => (e as Map).cast<String, dynamic>())
+            .toList() ??
+        const [];
+    final cards = items.take(3).toList();
+    final avatar = (p['expert_avatar'] ?? '👨‍🔧').toString();
+    final who = (ar
+            ? (p['expertNameAr'] ?? 'م. عبدالله')
+            : (p['expertNameEn'] ?? 'Yellow Team'))
+        .toString();
+    final role = (ar
+            ? (p['expertRoleAr'] ?? 'خبير في يلو')
+            : (p['expertRoleEn'] ?? 'Expert at Yellow'))
+        .toString();
+    final quote =
+        (ar ? (p['quoteAr'] ?? '') : (p['quoteEn'] ?? '')).toString();
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _mockSectionHeader(ar, p,
+          eyebrowAr: 'اختيار الخبراء', eyebrowEn: "EXPERTS' CHOICE",
+          titleAr: 'ترشيح فريق يلو', titleEn: 'Yellow Team Picks'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 0),
+        child: Container(
+          decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFE9E6DF))),
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(
+                  width: 40, height: 40,
+                  decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                          colors: [Color(0xFFFFD60A), Color(0xFFFF7A00)])),
+                  alignment: Alignment.center,
+                  child: Text(avatar, style: const TextStyle(fontSize: 19))),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(who,
+                          style: const TextStyle(
+                              fontFamily: 'Tajawal', fontSize: 12,
+                              fontWeight: FontWeight.w900, color: Color(0xFF1A1710))),
+                      Text(role,
+                          style: const TextStyle(
+                              fontFamily: 'Tajawal', fontSize: 10, color: Color(0xFF78736A))),
+                    ]),
+              ),
+            ]),
+            if (quote.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10, bottom: 2),
+                child: Container(
+                  padding: const EdgeInsetsDirectional.only(start: 10),
+                  decoration: const BoxDecoration(
+                      border: BorderDirectional(
+                          start: BorderSide(color: Color(0xFFFF7A00), width: 3))),
+                  child: Text(quote,
+                      style: const TextStyle(
+                          fontFamily: 'Tajawal', fontSize: 12, height: 1.6,
+                          color: Color(0xFF4A4335))),
+                ),
+              ),
+            const SizedBox(height: 10),
+            Row(children: _tiles(context, cards)),
+          ]),
+        ),
+      ),
+    ]);
+  }
+
+  List<Widget> _tiles(BuildContext context, List<Map<String, dynamic>> cards) {
+    final out = <Widget>[];
+    for (var i = 0; i < cards.length; i++) {
+      if (i > 0) out.add(const SizedBox(width: 9));
+      out.add(Expanded(child: _tile(context, cards[i])));
+    }
+    // لو أقل من 3، املأ الباقي بمساحات فارغة للحفاظ على العرض
+    for (var i = cards.length; i < 3; i++) {
+      out.add(const SizedBox(width: 9));
+      out.add(const Expanded(child: SizedBox.shrink()));
+    }
+    return out;
+  }
+
+  Widget _tile(BuildContext context, Map<String, dynamic> m) {
+    final name = _cardName(m, ar);
+    final img = (m['image']?.toString() ?? '');
+    return GestureDetector(
+      onTap: () {
+        final id = _cardId(m);
+        if (id != null) UellowRouter.goProduct(context, id);
+      },
+      child: Container(
+        decoration: BoxDecoration(
+            color: const Color(0xFFF5F3EC),
+            borderRadius: BorderRadius.circular(12)),
+        padding: const EdgeInsets.all(8),
+        child: Column(children: [
+          SizedBox(
+              height: 46,
+              child: img.isNotEmpty
+                  ? CachedNetworkImage(imageUrl: img, fit: BoxFit.contain)
+                  : const Icon(Icons.shopping_bag_outlined, color: Color(0xFFBBBBBB))),
+          const SizedBox(height: 4),
+          Text(name,
+              maxLines: 2, overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontFamily: 'Tajawal', fontSize: 10,
+                  fontWeight: FontWeight.w700, height: 1.2, color: Color(0xFF1A1710))),
+        ]),
+      ),
+    );
+  }
+}
+
+// ───────────────── جهّز باقتك (build_kit) ─────────────────
+class BuildKitBlock extends StatefulWidget {
+  const BuildKitBlock(
+      {super.key, required this.p, required this.data, required this.t, required this.ar});
+  final Map<String, dynamic> p;
+  final Map<String, dynamic> data;
+  final DynTheme t;
+  final bool ar;
+  @override
+  State<BuildKitBlock> createState() => _BuildKitBlockState();
+}
+
+class _BuildKitBlockState extends State<BuildKitBlock> {
+  final Set<int> _sel = {};
+  bool _busy = false;
+  bool _init = false;
+
+  List<Map<String, dynamic>> get _items =>
+      (widget.data['items'] as List?)
+          ?.map((e) => (e as Map).cast<String, dynamic>())
+          .toList() ??
+      [];
+
+  double get _disc =>
+      ((widget.data['bundle_discount'] ?? widget.p['bundle_discount'] ?? 0)
+              as num)
+          .toDouble();
+
+  void _ensureInit(List<Map<String, dynamic>> items) {
+    if (_init) return;
+    _init = true;
+    final pv = widget.data['preselect'];
+    final pre = pv is num ? pv.toInt() : items.length;
+    for (var i = 0; i < items.length && i < pre; i++) _sel.add(i);
+  }
+
+  double _priceOf(Map m) {
+    final v = m['price_value'];
+    return v is num ? v.toDouble() : 0.0;
+  }
+
+  Future<void> _addBundle() async {
+    final items = _items;
+    final pids = <int>[];
+    for (final i in _sel) {
+      final id = _cardId(items[i]);
+      if (id != null) pids.add(id);
+    }
+    if (pids.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final r = await UellowApi.instance.postRaw('/api/mobile/v2/kit/add',
+          body: {'product_ids': pids, 'bundle_discount': _disc}, auth: true);
+      final d = ((r['data'] as Map?) ?? const {}).cast<String, dynamic>();
+      final applied = d['applied'] == true;
+      final pct = (d['pct'] is num) ? (d['pct'] as num).toInt() : 0;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(widget.ar
+                ? (applied
+                    ? 'أُضيفت الباقة لسلّتك بخصم $pct٪ ✓'
+                    : 'أُضيفت الباقة إلى سلّتك ✓')
+                : (applied
+                    ? 'Bundle added · $pct% off ✓'
+                    : 'Bundle added to cart ✓')),
+            duration: const Duration(seconds: 2)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(widget.ar ? 'تعذّر إضافة الباقة' : 'Could not add bundle')));
+      }
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = widget.ar;
+    final items = _items;
+    if (items.isEmpty) return const SizedBox.shrink();
+    _ensureInit(items);
+    double total = 0;
+    for (final i in _sel) {
+      if (i < items.length) total += _priceOf(items[i]);
+    }
+    final disc = _disc;
+    final discounted = total * (1 - disc / 100.0);
+    final saved = total - discounted;
+    String f(double v) => v.toStringAsFixed(3);
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _mockSectionHeader(ar, widget.p,
+          eyebrowAr: 'اختر وركّب', eyebrowEn: 'PICK & MATCH',
+          titleAr: 'جهّز باقتك', titleEn: 'Build your bundle'),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 0),
+        child: Container(
+          decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFE9E6DF))),
+          padding: const EdgeInsets.all(13),
+          child: Column(children: [
+            SizedBox(
+              height: 92,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (_, i) => _chip(context, items[i], i),
+              ),
+            ),
+            const SizedBox(height: 11),
+            Row(children: [
+              Expanded(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Flexible(
+                    child: Text('${f(discounted)} ${ar ? 'د.ك' : 'KWD'}',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontFamily: 'Tajawal', fontSize: 16,
+                            fontWeight: FontWeight.w900, color: Color(0xFF1A1710))),
+                  ),
+                  if (saved > 0.0005) ...[
+                    const SizedBox(width: 6),
+                    Text(ar ? '(وفّرت ${f(saved)})' : '(saved ${f(saved)})',
+                        style: const TextStyle(
+                            fontFamily: 'Tajawal', fontSize: 10,
+                            fontWeight: FontWeight.w800, color: Color(0xFF17A05F))),
+                  ],
+                ]),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: _busy ? null : _addBundle,
+                child: Container(
+                  decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [
+                        Color(0xFFFFD60A), Color(0xFFFFB000), Color(0xFFFF7A00)
+                      ]),
+                      borderRadius: BorderRadius.circular(11)),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  child: _busy
+                      ? const SizedBox(
+                          width: 16, height: 16,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Color(0xFF1A1205)))
+                      : Text(
+                          ar
+                              ? (widget.p['ctaAr'] ?? 'أضف الباقة').toString()
+                              : (widget.p['ctaEn'] ?? 'Add bundle').toString(),
+                          style: const TextStyle(
+                              fontFamily: 'Tajawal', fontSize: 12,
+                              fontWeight: FontWeight.w900, color: Color(0xFF1A1205))),
+                ),
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _chip(BuildContext context, Map<String, dynamic> m, int i) {
+    final ar = widget.ar;
+    final on = _sel.contains(i);
+    final name = _cardName(m, ar);
+    final img = (m['image']?.toString() ?? '');
+    final price = _priceOf(m);
+    return GestureDetector(
+      onTap: () => setState(() => on ? _sel.remove(i) : _sel.add(i)),
+      child: Stack(clipBehavior: Clip.none, children: [
+        Container(
+          width: 78,
+          decoration: BoxDecoration(
+              color: on ? const Color(0xFFFFF7ED) : Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                  color: on ? const Color(0xFFFF7A00) : const Color(0xFFE9E6DF),
+                  width: on ? 1.5 : 1)),
+          padding: const EdgeInsets.fromLTRB(6, 8, 6, 7),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(
+                height: 30,
+                child: img.isNotEmpty
+                    ? CachedNetworkImage(imageUrl: img, fit: BoxFit.contain)
+                    : const Icon(Icons.shopping_bag_outlined,
+                        size: 22, color: Color(0xFFBBBBBB))),
+            const SizedBox(height: 3),
+            Text(name,
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontFamily: 'Tajawal', fontSize: 8.5,
+                    fontWeight: FontWeight.w700, color: Color(0xFF1A1710))),
+            Text(price.toStringAsFixed(price >= 10 ? 1 : 3),
+                style: const TextStyle(
+                    fontFamily: 'Tajawal', fontSize: 9, color: Color(0xFF78736A))),
+          ]),
+        ),
+        if (on)
+          PositionedDirectional(
+            top: -6, end: -6,
+            child: Container(
+                width: 18, height: 18,
+                decoration: const BoxDecoration(
+                    shape: BoxShape.circle, color: Color(0xFF17A05F)),
+                alignment: Alignment.center,
+                child: const Icon(Icons.check, size: 11, color: Colors.white)),
+          ),
+      ]),
+    );
+  }
+}
+
+// ───────────────── اختيار المجتمع (community_ugc) ─────────────────
+class CommunityPicksBlock extends StatelessWidget {
+  const CommunityPicksBlock(
+      {super.key, required this.p, required this.data, required this.t, required this.ar});
+  final Map<String, dynamic> p;
+  final Map<String, dynamic> data;
+  final DynTheme t;
+  final bool ar;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = (data['items'] as List?)
+            ?.map((e) => (e as Map).cast<String, dynamic>())
+            .toList() ??
+        const [];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _mockSectionHeader(ar, p,
+          eyebrowAr: 'من عملائنا', eyebrowEn: 'FROM OUR CUSTOMERS',
+          titleAr: 'اختيار المجتمع', titleEn: 'Community Picks',
+          moreAr: '#يلو', moreEn: '#Yellow'),
+      SizedBox(
+        height: 176,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          itemCount: items.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 10),
+          itemBuilder: (_, i) => _card(context, items[i]),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _card(BuildContext context, Map<String, dynamic> m) {
+    final name = _cardName(m, ar);
+    final img = (m['image']?.toString() ?? '');
+    final rawP = m['price'];
+    String price;
+    if (rawP is String && rawP.trim().isNotEmpty) {
+      price = rawP;
+    } else {
+      try {
+        price = UellowProductCard.fromJson(m).price.format();
+      } catch (_) {
+        price = '';
+      }
+    }
+    final nominator = (m['nominator'] ?? '').toString();
+    final initial = nominator.isNotEmpty ? nominator.substring(0, 1) : '★';
+    return GestureDetector(
+      onTap: () {
+        final id = _cardId(m);
+        if (id != null) UellowRouter.goProduct(context, id);
+      },
+      child: Container(
+        width: 132,
+        decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: const Color(0xFFE9E6DF))),
+        clipBehavior: Clip.antiAlias,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Stack(children: [
+            Container(
+                height: 118, width: 132, color: const Color(0xFFF5F3EC),
+                child: img.isNotEmpty
+                    ? CachedNetworkImage(imageUrl: img, fit: BoxFit.cover)
+                    : const Icon(Icons.shopping_bag_outlined, color: Color(0xFFBBBBBB))),
+            if (nominator.isNotEmpty)
+              PositionedDirectional(
+                bottom: 7, start: 7,
+                child: Container(
+                  decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(999)),
+                  padding: const EdgeInsetsDirectional.fromSTEB(2, 2, 9, 2),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Container(
+                        width: 18, height: 18,
+                        decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                                colors: [Color(0xFFFFD60A), Color(0xFFFF7A00)])),
+                        alignment: Alignment.center,
+                        child: Text(initial,
+                            style: const TextStyle(
+                                fontFamily: 'Tajawal', fontSize: 10,
+                                fontWeight: FontWeight.w900, color: Color(0xFF1A1205)))),
+                    const SizedBox(width: 5),
+                    Text(nominator,
+                        style: const TextStyle(
+                            fontFamily: 'Tajawal', fontSize: 9.5,
+                            fontWeight: FontWeight.w700, color: Colors.white)),
+                  ]),
+                ),
+              ),
+          ]),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(9, 7, 9, 9),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name,
+                  maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontFamily: 'Tajawal', fontSize: 10.5,
+                      fontWeight: FontWeight.w700, height: 1.25, color: Color(0xFF1A1710))),
+              const SizedBox(height: 3),
+              Text(price,
+                  style: const TextStyle(
+                      fontFamily: 'Tajawal', fontSize: 11.5,
+                      fontWeight: FontWeight.w900, color: Color(0xFFE85F00))),
+            ]),
+          ),
+        ]),
       ),
     );
   }
