@@ -361,7 +361,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         // closed early, and a non-captured one is correctly rejected. Poll
         // briefly to catch a slightly-delayed gateway capture.
         bool serverPaid = false;
-        for (int i = 0; i < 5; i++) {
+        bool serverPending = false;
+        for (int i = 0; i < 6; i++) {
           try {
             final st = await UellowApi.instance.orders
                 .verifyPayment(result.orderId);
@@ -369,19 +370,32 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               serverPaid = true;
               break;
             }
+            serverPending = st['pending'] == true;
           } catch (_) {}
           if (!mounted) return;
           await Future.delayed(const Duration(seconds: 2));
         }
         if (!mounted) return;
         if (!serverPaid) {
-          Navigator.pushReplacementNamed(context, Routes.orderConfirm,
-            arguments: OrderConfirmationArgs(
-              success: false,
-              failureMessage: ar
-                  ? 'لم يكتمل الدفع — سلتك محفوظة، يمكنك المحاولة مرة أخرى.'
-                  : 'Payment was not completed — your cart is saved, you can try again.',
-            ));
+          // Deferred capture: a charge was initiated but not yet captured.
+          // Show a 'confirming payment' state, never a false failure.
+          if (serverPending) {
+            Navigator.pushReplacementNamed(context, Routes.orderConfirm,
+              arguments: OrderConfirmationArgs(
+                success: false,
+                pending: true,
+                orderId: result.orderId,
+                orderName: result.orderName,
+              ));
+          } else {
+            Navigator.pushReplacementNamed(context, Routes.orderConfirm,
+              arguments: OrderConfirmationArgs(
+                success: false,
+                failureMessage: ar
+                    ? 'لم يكتمل الدفع — سلتك محفوظة، يمكنك المحاولة مرة أخرى.'
+                    : 'Payment was not completed — your cart is saved, you can try again.',
+              ));
+          }
           return;
         }
       }

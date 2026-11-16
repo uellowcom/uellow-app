@@ -15,6 +15,8 @@ import 'auth_screen.dart';
 
 class OrderConfirmationArgs {
   final bool success;
+  // v2.x — deferred-capture: payment initiated, awaiting gateway capture.
+  final bool pending;
   final String? orderName;
   final int? orderId;
   final String? failureMessage;
@@ -30,7 +32,7 @@ class OrderConfirmationArgs {
   final String? guestShippingPrice;
   final String? guestPayment;
   const OrderConfirmationArgs({
-    required this.success, this.orderName, this.orderId,
+    required this.success, this.pending = false, this.orderName, this.orderId,
     this.failureMessage, this.summary,
     this.cashbackAmount, this.cashbackCurrency,
     this.guest = false, this.guestAddress,
@@ -92,9 +94,11 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
         if (widget.args.success && _ctrl != null)
           Positioned.fill(child: IgnorePointer(
               child: _Confetti(controller: _ctrl!))),
-        widget.args.success
-            ? (widget.args.guest ? _guestReceipt(context) : _success(context))
-            : _failure(context),
+        widget.args.pending
+            ? _pending(context)
+            : widget.args.success
+                ? (widget.args.guest ? _guestReceipt(context) : _success(context))
+                : _failure(context),
       ])),
     );
   }
@@ -421,6 +425,109 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
           textAlign: TextAlign.center, style: UT.body)),
       const SizedBox(height: 24),
       _ctaRow(context),
+    ]);
+  }
+
+  Widget _pending(BuildContext context) {
+    final ar = UellowApi.instance.lang == 'ar';
+    final order = widget.args.orderName ?? '';
+    const amber = Color(0xFFF26A2E);
+    const amberBg = Color(0xFFFFF4F0);
+    const amberBd = Color(0xFFFFD9C7);
+    const amberTx = Color(0xFFB9420E);
+    return ListView(padding: const EdgeInsets.fromLTRB(20, 44, 20, 30), children: [
+      Center(child: Container(
+        width: 118, height: 118,
+        decoration: const BoxDecoration(color: amberBg, shape: BoxShape.circle),
+        alignment: Alignment.center,
+        child: const SizedBox(width: 58, height: 58,
+          child: CircularProgressIndicator(strokeWidth: 6,
+            valueColor: AlwaysStoppedAnimation(amber))),
+      )),
+      const SizedBox(height: 22),
+      Center(child: Text(ar ? 'جارِ تأكيد دفعتك…' : 'Confirming your payment…',
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900,
+              color: UellowColors.ink))),
+      const SizedBox(height: 8),
+      Center(child: Text(ar
+          ? 'استلمنا طلبك وبنأكّد الدفع مع البنك. ده بياخد لحظات عادةً.'
+          : 'We received your order and are confirming the payment. This usually takes a moment.',
+          textAlign: TextAlign.center, style: UT.body)),
+      const SizedBox(height: 18),
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: amberBg,
+            border: Border.all(color: amberBd, width: 1.5),
+            borderRadius: BorderRadius.circular(16)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('⚠️', style: TextStyle(fontSize: 18)),
+          const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(ar ? 'من فضلك لا تدفع مرة أخرى' : 'Please do not pay again',
+                  style: const TextStyle(fontWeight: FontWeight.w900,
+                      fontSize: 13.5, color: amberTx)),
+              const SizedBox(height: 3),
+              Text(ar
+                  ? 'لو تم خصم المبلغ، سيتأكّد طلبك تلقائياً خلال دقائق وسنرسل لك إشعاراً. يمكنك إغلاق الشاشة بأمان.'
+                  : 'If you were charged, your order is confirmed automatically within minutes and we will notify you. You can safely close this screen.',
+                  style: const TextStyle(fontSize: 12, height: 1.6, color: amberTx)),
+            ])),
+        ]),
+      ),
+      const SizedBox(height: 14),
+      if (order.isNotEmpty)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+          decoration: BoxDecoration(color: Colors.white,
+              border: Border.all(color: UellowColors.border),
+              borderRadius: BorderRadius.circular(14)),
+          child: Row(children: [
+            const Icon(Icons.receipt_long_outlined,
+                color: UellowColors.darkBrown, size: 20),
+            const SizedBox(width: 10),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(ar ? 'رقم الطلب' : 'Order number',
+                  style: const TextStyle(fontSize: 11,
+                      color: UellowColors.muted, fontWeight: FontWeight.w700)),
+              Text(order, style: const TextStyle(fontWeight: FontWeight.w900,
+                  fontSize: 15, color: UellowColors.ink)),
+            ]),
+          ]),
+        ),
+      const SizedBox(height: 22),
+      if (widget.args.orderId != null)
+        SizedBox(width: double.infinity, child: ElevatedButton.icon(
+          onPressed: () => Navigator.of(context).pushReplacementNamed(
+              '/order', arguments: {'id': widget.args.orderId}),
+          icon: const Icon(Icons.local_shipping_outlined, size: 16),
+          label: Text(ar ? 'تتبُّع حالة الطلب' : 'Track order status',
+              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: UellowColors.yellow,
+            foregroundColor: UellowColors.darkBrown,
+            padding: const EdgeInsets.symmetric(vertical: 16)),
+        )),
+      const SizedBox(height: 10),
+      SizedBox(width: double.infinity, child: OutlinedButton.icon(
+        onPressed: () => Navigator.of(context)
+            .pushNamedAndRemoveUntil('/home', (_) => false),
+        icon: const Icon(Icons.storefront_outlined, size: 16,
+            color: UellowColors.darkBrown),
+        label: Text(ar ? 'العودة للرئيسية' : 'Back to home',
+            style: const TextStyle(color: UellowColors.ink,
+                fontWeight: FontWeight.w800)),
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          side: const BorderSide(color: UellowColors.border, width: 1.5)),
+      )),
+      const SizedBox(height: 12),
+      Center(child: Text(ar
+          ? 'لو لم يكتمل الدفع خلال ساعة، يُرجَع المبلغ تلقائياً من البنك.'
+          : 'If payment is not completed within an hour, the amount is auto-refunded by the bank.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 11.5, color: UellowColors.muted,
+              height: 1.6))),
     ]);
   }
 
