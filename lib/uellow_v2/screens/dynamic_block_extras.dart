@@ -4897,25 +4897,8 @@ class _StoryViewerState extends State<StoryViewer>
       backgroundColor: Colors.black,
       body: SafeArea(
         child: Stack(children: [
-          // v2.2.178 — swipe DOWN to close the story (tap nav unchanged).
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onVerticalDragEnd: (d) {
-                if ((d.primaryVelocity ?? 0) > 120) {
-                  Navigator.of(context).maybePop();
-                }
-              },
-            ),
-          ),
-          // tap zones
-          Positioned.fill(
-            child: Row(children: [
-              Expanded(flex: 1, child: GestureDetector(onTap: _prev, behavior: HitTestBehavior.opaque)),
-              Expanded(flex: 2, child: GestureDetector(onTap: _next, behavior: HitTestBehavior.opaque)),
-            ]),
-          ),
-          // image centered
+          // image centered — BEHIND the tap zones so taps on the photo
+          // itself still navigate (fix: had to tap an empty area before).
           Positioned.fill(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 70, 20, 180),
@@ -4928,6 +4911,25 @@ class _StoryViewerState extends State<StoryViewer>
                 ),
               ),
             ),
+          ),
+          // tap zones (anywhere incl. over the photo) + swipe-DOWN to close
+          Positioned.fill(
+            child: Row(children: [
+              Expanded(flex: 1, child: GestureDetector(
+                  behavior: HitTestBehavior.opaque, onTap: _prev,
+                  onVerticalDragEnd: (d) {
+                    if ((d.primaryVelocity ?? 0) > 120) {
+                      Navigator.of(context).maybePop();
+                    }
+                  })),
+              Expanded(flex: 2, child: GestureDetector(
+                  behavior: HitTestBehavior.opaque, onTap: _next,
+                  onVerticalDragEnd: (d) {
+                    if ((d.primaryVelocity ?? 0) > 120) {
+                      Navigator.of(context).maybePop();
+                    }
+                  })),
+            ]),
           ),
           // progress bars
           Positioned(
@@ -4963,16 +4965,32 @@ class _StoryViewerState extends State<StoryViewer>
           Positioned(
             top: 22, left: 14, right: 14,
             child: Row(children: [
-              Container(
-                width: 34, height: 34, padding: const EdgeInsets.all(2),
-                decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(colors: [Color(0xFFFFD60A), Color(0xFFFF7A00)])),
-                child: Container(
-                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF111111)),
-                  alignment: Alignment.center,
-                  child: Text(widget.icon, style: const TextStyle(fontSize: 16)),
-                ),
+              SizedBox(
+                width: 38, height: 38,
+                child: Stack(alignment: Alignment.center, children: [
+                  // countdown ring (like a timer) for the current story
+                  AnimatedBuilder(
+                    animation: _c,
+                    builder: (_, __) => SizedBox(
+                      width: 38, height: 38,
+                      child: CircularProgressIndicator(
+                        value: _c.value,
+                        strokeWidth: 2.6,
+                        backgroundColor: Colors.white24,
+                        valueColor: const AlwaysStoppedAnimation(
+                            Color(0xFFFFD60A)),
+                      ),
+                    ),
+                  ),
+                  Container(
+                    width: 28, height: 28,
+                    decoration: const BoxDecoration(
+                        shape: BoxShape.circle, color: Color(0xFF111111)),
+                    alignment: Alignment.center,
+                    child: Text(widget.icon,
+                        style: const TextStyle(fontSize: 14)),
+                  ),
+                ]),
               ),
               const SizedBox(width: 9),
               Text(widget.title,
@@ -6880,11 +6898,22 @@ class _ScratchBlockState extends State<ScratchBlock> {
   void _add(Offset pos, Size size) {
     if (_done) return;
     _pts.add(pos);
-    final c = (pos.dx / (size.width / _cols)).clamp(0, _cols - 1).floor();
-    final r = (pos.dy / (size.height / _rows)).clamp(0, _rows - 1).floor();
-    _cells.add(r * _cols + c);
+    // Mark EVERY grid cell the brush circle covers (not just the centre
+    // cell) so the revealed %% tracks the area actually scratched — a few
+    // strokes now reveal, instead of dotting ~35 cells one at a time.
+    final double cw = size.width / _cols, ch = size.height / _rows;
+    const double br = 17; // brush radius (matches the painter clear circle)
+    final int c0 = ((pos.dx - br) / cw).floor().clamp(0, _cols - 1).toInt();
+    final int c1 = ((pos.dx + br) / cw).floor().clamp(0, _cols - 1).toInt();
+    final int r0 = ((pos.dy - br) / ch).floor().clamp(0, _rows - 1).toInt();
+    final int r1 = ((pos.dy + br) / ch).floor().clamp(0, _rows - 1).toInt();
+    for (int r = r0; r <= r1; r++) {
+      for (int c = c0; c <= c1; c++) {
+        _cells.add(r * _cols + c);
+      }
+    }
     setState(() {});
-    if (_cells.length / (_cols * _rows) > 0.42) _reveal();
+    if (_cells.length / (_cols * _rows) > 0.28) _reveal();
   }
 
   Future<void> _reveal() async {
@@ -7052,11 +7081,16 @@ class _ScratchBlockState extends State<ScratchBlock> {
                     Positioned.fill(child: prizeBox()),
                     if (!_done)
                       Positioned.fill(
-                        child: GestureDetector(
-                          onPanStart: (d) =>
-                              _add(d.localPosition, const Size(scratchW, scratchH)),
-                          onPanUpdate: (d) =>
-                              _add(d.localPosition, const Size(scratchW, scratchH)),
+                        // Listener (raw pointer) instead of GestureDetector
+                        // so the parent scroll view can't steal small
+                        // scratches from the gesture arena — every touch
+                        // registers right under the finger.
+                        child: Listener(
+                          behavior: HitTestBehavior.opaque,
+                          onPointerDown: (e) =>
+                              _add(e.localPosition, const Size(scratchW, scratchH)),
+                          onPointerMove: (e) =>
+                              _add(e.localPosition, const Size(scratchW, scratchH)),
                           child: CustomPaint(
                               painter: _ScratchPainter(_pts, widget.ar),
                               size: const Size(scratchW, scratchH)),
@@ -7107,7 +7141,7 @@ class _ScratchPainter extends CustomPainter {
       ..blendMode = BlendMode.clear
       ..style = PaintingStyle.fill;
     for (final p in points) {
-      canvas.drawCircle(p, 15, clear);
+      canvas.drawCircle(p, 17, clear);
     }
     canvas.restore();
   }

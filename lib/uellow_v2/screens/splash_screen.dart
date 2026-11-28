@@ -460,10 +460,10 @@ class _SplashScreenState extends State<SplashScreen> {
                     onTap: _persistAndGoHome,
                     child: Container(
                       height: 42, alignment: Alignment.center,
-                      decoration: BoxDecoration(color: const Color(0xFF3A2402),
+                      decoration: BoxDecoration(color: const Color(0xFF15803D),
                           borderRadius: BorderRadius.circular(11)),
                       child: Text(ar ? 'تأكيد ومتابعة' : 'Confirm & continue',
-                          style: const TextStyle(color: UellowColors.yellow,
+                          style: const TextStyle(color: Colors.white,
                               fontWeight: FontWeight.w900, fontSize: 13.5)),
                     ),
                   )),

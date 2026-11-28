@@ -105,8 +105,11 @@ class PushService {
   Future<void> showRemote({required String title, required String body,
       Map<String, dynamic>? data}) async {
     if (!_ready) await init();
+    final int nid = (data != null && data['notif_id'] != null)
+        ? (data['notif_id'].toString().hashCode & 0x7FFFFFFF)
+        : (DateTime.now().millisecondsSinceEpoch & 0x7FFFFFFF);
     await _plugin.show(
-      DateTime.now().millisecondsSinceEpoch & 0x7FFFFFFF,
+      nid,
       title, body,
       const NotificationDetails(android: AndroidNotificationDetails(
           'order_update', 'Order updates',

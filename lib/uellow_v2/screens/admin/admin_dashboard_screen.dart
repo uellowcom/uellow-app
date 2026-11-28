@@ -6,6 +6,7 @@
 // top products of the month, sales by website, and quick links to the
 // Orders / Products / POS managers.
 // =============================================================================
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../widgets/admin_console_nav.dart';
 
@@ -18,6 +19,7 @@ import 'admin_app_analytics_screen.dart';
 import 'admin_campaigns_screen.dart';
 import 'admin_activity_screen.dart';
 import 'admin_orders_screen.dart';
+import 'admin_merge_screen.dart';
 import 'admin_pos_screen.dart';
 import 'admin_products_screen.dart';
 import 'admin_purchase_screen.dart';
@@ -407,9 +409,35 @@ class _SectionTitle extends StatelessWidget {
 }
 
 // ─── management grid (the admin "menu") ──────────────────────────────────
-class _ManagementGrid extends StatelessWidget {
+class _ManagementGrid extends StatefulWidget {
   const _ManagementGrid({required this.ar});
   final bool ar;
+  @override
+  State<_ManagementGrid> createState() => _ManagementGridState();
+}
+
+class _ManagementGridState extends State<_ManagementGrid> {
+  Map<String, dynamic> _badges = {};
+  Timer? _bt;
+  bool get ar => widget.ar;
+  @override
+  void initState() {
+    super.initState();
+    _loadBadges();
+    _bt = Timer.periodic(const Duration(seconds: 20), (_) => _loadBadges());
+  }
+  @override
+  void dispose() { _bt?.cancel(); super.dispose(); }
+  Future<void> _loadBadges() async {
+    try {
+      final r = await UellowApi.instance.postRaw(
+          '/api/mobile/v2/admin/console/badges', body: {}, auth: true);
+      final x = r['data'];
+      if (x is Map && mounted) {
+        setState(() => _badges = Map<String, dynamic>.from(x));
+      }
+    } catch (_) {}
+  }
   @override
   Widget build(BuildContext context) {
     final items = <(IconData, String, String, Color, VoidCallback)>[
@@ -418,6 +446,11 @@ class _ManagementGrid extends StatelessWidget {
           const Color(0xFF2563EB),
           () => Navigator.push(context, MaterialPageRoute(
               builder: (_) => const AdminOrdersScreen()))),
+      (Icons.merge_type_rounded, ar ? 'طلبات الربط' : 'Merge requests',
+          ar ? 'عملاء سابقون للربط' : 'Returning customers',
+          const Color(0xFFF26A2E),
+          () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => const AdminMergeScreen()))),
       (Icons.point_of_sale_rounded, ar ? 'سجل البوس' : 'POS Log',
           ar ? 'الجلسات والمبيعات' : 'Sessions & sales',
           const Color(0xFF7C3AED),
@@ -480,11 +513,20 @@ class _ManagementGrid extends StatelessWidget {
     );
   }
 
-  Widget _tile((IconData, String, String, Color, VoidCallback) it) =>
-      InkWell(
+  Widget _tile((IconData, String, String, Color, VoidCallback) it) {
+    int badge = 0;
+    if (it.$1 == Icons.receipt_long_rounded) {
+      badge = (_badges['orders'] ?? 0) as int;
+    } else if (it.$1 == Icons.support_agent_rounded) {
+      badge = (_badges['support'] ?? 0) as int;
+    } else if (it.$1 == Icons.headset_mic_rounded) {
+      badge = (_badges['cs'] ?? 0) as int;
+    }
+    return InkWell(
         onTap: it.$5,
         borderRadius: BorderRadius.circular(16),
-        child: Container(
+        child: Stack(clipBehavior: Clip.none, children: [
+        Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: Colors.white,
@@ -509,7 +551,23 @@ class _ManagementGrid extends StatelessWidget {
             ]),
           ]),
         ),
-      );
+        if (badge > 0) Positioned(
+          right: -3, top: -3,
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            decoration: BoxDecoration(color: const Color(0xFFE11D48),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: Colors.white, width: 1.5)),
+            child: Text(badge > 99 ? '99+' : '$badge',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 10,
+                    fontWeight: FontWeight.w900)),
+          ),
+        ),
+        ]),
+    );
+  }
 }
 
 // ─── 14-day revenue bar chart (pure CustomPaint — no dependency) ────────

@@ -78,6 +78,7 @@ class _OrderScreenState extends State<OrderScreen> {
             child: ListView(padding: EdgeInsets.zero, children: [
               _Header(order: order, ar: ar, refreshing: _refreshing,
                   onRefresh: _refresh),
+              if (order.hold != null) _HoldCard(data: order.hold!, ar: ar),
               // Uellow World (China dropship): air-shipping tracking instead of
               // the local driver map.
               if (order.dropship != null)
@@ -292,6 +293,64 @@ class _EtaCard extends StatelessWidget {
 }
 
 // ─── v2.2.173 — Expected delivery date + "may arrive earlier" note ───
+class _HoldCard extends StatelessWidget {
+  const _HoldCard({required this.data, required this.ar});
+  final Map<String, dynamic> data;
+  final bool ar;
+  String _bi(String k) =>
+      ((data[k] as Map?)?[ar ? 'ar' : 'en'] ?? '').toString();
+  @override
+  Widget build(BuildContext context) {
+    final title = _bi('title'), message = _bi('message'), note = _bi('note');
+    const amberBg = Color(0xFFFFF4F0);
+    const amberBd = Color(0xFFFFD9C7);
+    const amberTx = Color(0xFFB9420E);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: amberBg,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: amberBd)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(width: 46, height: 46,
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(13),
+              gradient: const LinearGradient(
+                  colors: [Color(0xFFFFE0CC), Color(0xFFFFC6A3)])),
+            child: const Center(
+                child: Text('⏸️', style: TextStyle(fontSize: 20)))),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(ar ? 'حالة الطلب' : 'Order status',
+                  style: const TextStyle(fontSize: 12, color: amberTx,
+                      fontWeight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text(title.isNotEmpty ? title
+                      : (ar ? 'طلبك قيد الانتظار' : 'Your order is on hold'),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
+                      color: UellowColors.darkBrown)),
+            ])),
+        ]),
+        if (message.isNotEmpty) ...[
+          const SizedBox(height: 11),
+          Text(message, style: const TextStyle(fontSize: 12.5, height: 1.55,
+              color: amberTx, fontWeight: FontWeight.w600)),
+        ],
+        if (note.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Container(padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: Colors.white,
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: const Color(0xFFECECEC))),
+            child: Text(note, style: const TextStyle(fontSize: 11.5,
+                height: 1.5, color: UellowColors.muted))),
+        ],
+      ]),
+    );
+  }
+}
+
 class _ScheduledCard extends StatelessWidget {
   const _ScheduledCard({required this.data, required this.ar});
   final Map<String, dynamic> data;
@@ -301,6 +360,7 @@ class _ScheduledCard extends StatelessWidget {
     String bi(String k) =>
         ((data[k] as Map?)?[ar ? 'ar' : 'en'] ?? '').toString();
     final date = bi('date'), time = bi('time'), note = bi('note');
+    final pending = data['pending'] == true;
     return Container(
       margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
       padding: const EdgeInsets.all(14),
@@ -313,12 +373,15 @@ class _ScheduledCard extends StatelessWidget {
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(13),
               gradient: const LinearGradient(
                   colors: [Color(0xFFFFF3CF), Color(0xFFFFE39C)])),
-            child: const Center(
-                child: Text('📅', style: TextStyle(fontSize: 22)))),
+            child: Center(
+                child: Text(pending ? '⏳' : '📅',
+                    style: const TextStyle(fontSize: 22)))),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(ar ? 'موعد التوصيل المتوقّع' : 'Expected delivery',
+              Text(pending
+                      ? (ar ? 'موعد التوصيل' : 'Delivery time')
+                      : (ar ? 'موعد التوصيل المتوقّع' : 'Expected delivery'),
                   style: const TextStyle(fontSize: 12,
                       color: UellowColors.muted, fontWeight: FontWeight.w700)),
               const SizedBox(height: 2),

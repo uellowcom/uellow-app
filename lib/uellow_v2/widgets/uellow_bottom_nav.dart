@@ -47,6 +47,8 @@ Widget _renderNavIcon(String raw, {required Color color, double size = 22}) {
       imageUrl: raw, width: size, height: size, fit: BoxFit.contain,
       color: color,            // tint PNG/JPG to the active/inactive color
       colorBlendMode: BlendMode.srcIn,
+      fadeInDuration: Duration.zero,   // show instantly (no pop-in fade)
+      fadeOutDuration: Duration.zero,
       placeholder: (_, __) => SizedBox(width: size, height: size),
       errorWidget: (_, __, ___) => Icon(Icons.broken_image_outlined, size: size, color: color),
     );
@@ -139,8 +141,27 @@ class NavBarCache {
           .map((e) => DynNavItem.fromJson((e as Map)))
           .where((it) => it.label.isNotEmpty)
           .toList();
-      if (list.isNotEmpty && items.value.isEmpty) items.value = list;
+      if (list.isNotEmpty && items.value.isEmpty) {
+        items.value = list;
+        _precacheIcons(list);
+      }
     } catch (_) {}
+  }
+
+  // Warm the image cache for network icon images so they render with the
+  // bar instead of popping in after a network round-trip.
+  void _precacheIcons(List<DynNavItem> list) {
+    for (final it in list) {
+      final raw = it.icon;
+      if (raw.startsWith('http') && !raw.toLowerCase().contains('svg')) {
+        try {
+          CachedNetworkImageProvider(raw)
+              .resolve(const ImageConfiguration())
+              .addListener(ImageStreamListener((_, __) {},
+                  onError: (_, __) {}));
+        } catch (_) {}
+      }
+    }
   }
 
   Future<void> ensure() {
@@ -170,6 +191,7 @@ class NavBarCache {
           .toList();
       if (list.isNotEmpty) {
         items.value = list;
+        _precacheIcons(list);
         // persist for the next cold start (snapshot-first render)
         try {
           final prefs = await SharedPreferences.getInstance();

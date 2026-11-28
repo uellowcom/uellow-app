@@ -699,11 +699,14 @@ class UellowCategoryRef {
   final int id;
   final UellowText name;
   final String? image;
-  const UellowCategoryRef({required this.id, required this.name, this.image});
+  final int productCount;
+  const UellowCategoryRef({required this.id, required this.name, this.image,
+      this.productCount = 0});
   factory UellowCategoryRef.fromJson(Map<String, dynamic> j) => UellowCategoryRef(
         id: (j['id'] ?? 0) as int,
         name: UellowText.fromJson(j['name']),
         image: j['image'] as String?,
+        productCount: (j['product_count'] ?? 0) as int,
       );
 }
 
@@ -1031,6 +1034,9 @@ class UellowOrderDetail extends UellowOrderSummary {
   final Map<String, dynamic>? scheduled;
   /// v2.2.173 — carrier shipment {shipped,delivered,carrier,tracking,status}.
   final Map<String, dynamic>? shipment;
+  /// v2.2.188 — waiting-list hold {reason,title{en,ar},message{en,ar},note{en,ar}}.
+  final bool onHold;
+  final Map<String, dynamic>? hold;
 
   UellowOrderDetail({
     required super.id, required super.name, required super.state,
@@ -1044,6 +1050,7 @@ class UellowOrderDetail extends UellowOrderSummary {
     this.canCancel = false, this.cancelRequested = false,
     this.isPaid = false, this.dropship,
     this.scheduled, this.shipment,
+    this.onHold = false, this.hold,
   });
 
   factory UellowOrderDetail.fromJson(Map<String, dynamic> j) => UellowOrderDetail(
@@ -1087,6 +1094,10 @@ class UellowOrderDetail extends UellowOrderSummary {
             : null,
         shipment: (j['shipment'] is Map)
             ? Map<String, dynamic>.from(j['shipment'] as Map)
+            : null,
+        onHold: j['on_hold'] == true,
+        hold: (j['hold'] is Map)
+            ? Map<String, dynamic>.from(j['hold'] as Map)
             : null,
       );
 }

@@ -905,6 +905,98 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
     ]);
   }
 
+  // ⏸️ Put the order on the waiting list with a reason + optional message.
+  Future<void> _openHoldSheet(int id, bool ar) async {
+    final reasons = <(String, String)>[
+      ('out_of_stock', ar ? '📦 نفاذ المنتج مؤقتًا' : '📦 Out of stock'),
+      ('preparing', ar ? '🛠️ جارِ التجهيز' : '🛠️ Still preparing'),
+      ('supplier', ar ? '🤝 بانتظار المورّد' : '🤝 Awaiting supplier'),
+      ('contact', ar ? '📞 تأكيد العنوان/التواصل' : '📞 Confirm contact'),
+      ('other', ar ? '✍️ سبب آخر' : '✍️ Other reason'),
+    ];
+    String reason = 'out_of_stock';
+    bool notify = true;
+    bool autoResume = false;
+    final msgCtrl = TextEditingController();
+    await showModalBottomSheet(
+      context: context, isScrollControlled: true, backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setM) {
+        return Padding(
+          padding: EdgeInsets.only(left: 16, right: 16, top: 16,
+              bottom: 16 + MediaQuery.of(ctx).viewInsets.bottom),
+          child: Column(mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(ar ? 'لماذا الطلب قيد الانتظار؟' : 'Why put on hold?',
+                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16,
+                    color: UellowColors.darkBrown)),
+            const SizedBox(height: 12),
+            ...reasons.map((r) => InkWell(
+              onTap: () => setM(() => reason = r.$1),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: reason == r.$1 ? const Color(0xFFFFF4F0) : Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: reason == r.$1
+                      ? const Color(0xFFF26A2E) : const Color(0xFFE5E5E5))),
+                child: Row(children: [
+                  Icon(reason == r.$1
+                      ? Icons.radio_button_checked : Icons.radio_button_off,
+                    color: reason == r.$1 ? const Color(0xFFF26A2E)
+                      : UellowColors.muted, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(r.$2,
+                    style: const TextStyle(fontWeight: FontWeight.w700,
+                        fontSize: 13))),
+                ]),
+              ),
+            )),
+            if (reason == 'other') Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: TextField(controller: msgCtrl, maxLines: 2,
+                decoration: InputDecoration(
+                  hintText: ar ? 'رسالة تظهر للعميل…' : 'Message to customer…',
+                  border: const OutlineInputBorder())),
+            ),
+            SwitchListTile(contentPadding: EdgeInsets.zero, value: notify,
+              activeColor: const Color(0xFF15803D),
+              onChanged: (v) => setM(() => notify = v),
+              title: Text(ar ? '🔔 إشعار العميل' : '🔔 Notify customer',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700))),
+            if (reason == 'out_of_stock') SwitchListTile(
+              contentPadding: EdgeInsets.zero, value: autoResume,
+              activeColor: const Color(0xFF15803D),
+              onChanged: (v) => setM(() => autoResume = v),
+              title: Text(ar ? '▶️ استئناف تلقائي عند توفّر المخزون'
+                  : '▶️ Auto-resume when back in stock',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700))),
+            const SizedBox(height: 6),
+            SizedBox(width: double.infinity, child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFF26A2E),
+                padding: const EdgeInsets.symmetric(vertical: 14)),
+              onPressed: () {
+                Navigator.pop(ctx);
+                _run(() => AdminApi.instance.orderHold(id, {
+                  'reason': reason,
+                  'message': msgCtrl.text.trim(),
+                  'notify': notify,
+                  'auto_resume': autoResume,
+                }), ar ? 'تم وضع الطلب على قائمة الانتظار' : 'Order put on hold');
+              },
+              child: Text(ar ? 'ضع الطلب على قائمة الانتظار' : 'Put on hold',
+                style: const TextStyle(fontWeight: FontWeight.w900,
+                    color: Colors.white)),
+            )),
+          ]),
+        );
+      }),
+    );
+  }
+
   Widget _actionCard(Map<String, dynamic> d, bool ar) {
     final can = (d['can'] as Map?) ?? const {};
     final state = (d['state'] ?? '').toString();
@@ -971,6 +1063,15 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
           fg: UellowColors.darkBrown));
       btns.add(_actBtn(ar ? '✏️ تعديل الأصناف' : '✏️ Edit items',
           const Color(0xFF475569), () => _openEditItems(d, id, ar)));
+      if (d['on_hold'] == true) {
+        btns.add(_actBtn(ar ? '▶️ استئناف الطلب' : '▶️ Resume order',
+            const Color(0xFF15803D),
+            () => _run(() => AdminApi.instance.orderResume(id),
+                ar ? 'تم استئناف الطلب' : 'Order resumed')));
+      } else {
+        btns.add(_actBtn(ar ? '⏸️ قائمة الانتظار' : '⏸️ Put on hold',
+            const Color(0xFFF26A2E), () => _openHoldSheet(id, ar)));
+      }
     }
     if (flag('cancel', !isCancelled)) {
       btns.add(_actBtn(ar ? '✖ إلغاء الطلب' : '✖ Cancel order',

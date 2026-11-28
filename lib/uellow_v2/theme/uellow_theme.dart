@@ -87,8 +87,11 @@ ThemeData uellowThemeData() {
   return ThemeData(
     useMaterial3: true,
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      TargetPlatform.android: _NoTransitionsBuilder(),
-      TargetPlatform.iOS: _NoTransitionsBuilder(),
+      // Cupertino transition enables interactive swipe-to-go-back, aware
+      // of the app's text direction (swipe from the start edge: left in
+      // LTR, right in RTL). Desktop platforms keep the instant feel.
+      TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
       TargetPlatform.fuchsia: _NoTransitionsBuilder(),
       TargetPlatform.linux: _NoTransitionsBuilder(),
       TargetPlatform.macOS: _NoTransitionsBuilder(),

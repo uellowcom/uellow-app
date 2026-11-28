@@ -41,8 +41,11 @@ Future<void> main() async {
   // (login / logout / 401) so the admin console can never bleed across an
   // account switch on a shared device. Real admins are re-confirmed live by
   // /account/overview + /admin/check.
-  unawaited(AdminMode.restore());
-  UellowApi.instance.onAuthChanged.listen((_) => AdminMode.reset());
+  unawaited(AdminMode.restore().then((_) => AdminMode.verify()));
+  UellowApi.instance.onAuthChanged.listen((_) {
+    AdminMode.reset();
+    unawaited(AdminMode.verify());
+  });
   // Local notifications channels + ongoing-banner support.
   unawaited(PushService.instance.init());
   // v2.1.64 — FCM: token registration + foreground display.

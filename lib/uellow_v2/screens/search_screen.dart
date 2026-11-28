@@ -501,6 +501,20 @@ class _SearchScreenState extends State<SearchScreen> {
                     Text(c.name.current(lang), style: const TextStyle(
                         fontSize: 12, fontWeight: FontWeight.w700,
                         color: UellowColors.ink)),
+                    if (c.productCount > 0) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                            color: UellowColors.yellow,
+                            borderRadius: BorderRadius.circular(999)),
+                        child: Text('${c.productCount}',
+                            style: const TextStyle(
+                                fontSize: 10.5, fontWeight: FontWeight.w900,
+                                color: UellowColors.darkBrown)),
+                      ),
+                    ],
                   ]),
                 ),
               )).toList()),

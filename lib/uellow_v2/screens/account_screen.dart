@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../version.dart';
 import '../lamma.dart';
 import 'purchases_screen.dart';
+import 'admin/stocktake_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/uellow_api.dart';
@@ -37,6 +38,7 @@ class _AccountScreenState extends State<AccountScreen> {
   void initState() {
     super.initState();
     _future = _fetch();
+    unawaited(AdminMode.verify());  // populate canStocktake (admin/granted)
   }
 
   // v2.2.00 — a TRANSIENT failure (timeout/5xx/slow network) used to
@@ -161,6 +163,26 @@ class _AccountScreenState extends State<AccountScreen> {
         // v2.1.68 — shown to GUESTS too: tapping Apply sends them to
         // sign in first (the card knows isGuest).
         _BecomeReviewerCard(isGuest: isGuest),
+        if (!isGuest) ValueListenableBuilder<bool>(
+          valueListenable: AdminMode.canStocktake,
+          builder: (_, canST, __) => !canST
+              ? const SizedBox.shrink()
+              : _SectionCard(title: '', child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.inventory_2_outlined,
+                      color: UellowColors.darkBrown),
+                  title: Text(ar ? '📋 الجرد السريع' : '📋 Quick stock-take',
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text(
+                      ar ? 'جرد بالباركود أو البحث — للأدمن'
+                         : 'Count by barcode or search — admin',
+                      style: const TextStyle(fontSize: 11.5)),
+                  trailing: Icon(
+                      ar ? Icons.chevron_left : Icons.chevron_right),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => const StockTakeScreen())),
+                )),
+        ),
         const _MenuList(),
         const _SocialMediaSection(),
         if (!isGuest) const _SignOutBtn(),

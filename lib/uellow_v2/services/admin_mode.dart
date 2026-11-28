@@ -20,6 +20,8 @@ class AdminMode {
   AdminMode._();
 
   static final ValueNotifier<bool> isAdmin = ValueNotifier<bool>(false);
+  /// Stock-take + barcode tools permission (admin OR granted staff).
+  static final ValueNotifier<bool> canStocktake = ValueNotifier<bool>(false);
   static const _legacyKey = 'uellow_is_admin_v1';
 
   /// Startup: always begin as a non-admin and scrub any legacy persisted
@@ -40,6 +42,7 @@ class AdminMode {
   /// Force back to non-admin (auth change / logout / token cleared).
   static void reset() {
     if (isAdmin.value) isAdmin.value = false;
+    if (canStocktake.value) canStocktake.value = false;
   }
 
   /// Defense-in-depth: ask the server directly. Returns true only when the
@@ -48,7 +51,9 @@ class AdminMode {
     try {
       final r = await UellowApi.instance
           .getRaw('/api/mobile/v2/admin/check', auth: true);
-      final v = ((r['data'] as Map?)?['is_admin']) == true;
+      final data = (r['data'] as Map?) ?? const {};
+      final v = data['is_admin'] == true;
+      canStocktake.value = v || data['can_stocktake'] == true;
       await set(v);
       return v;
     } catch (_) {
@@ -353,6 +358,40 @@ class AdminApi {
   /// تعيين حالة تجهيز الطلب (preparation_state).
   Future<Map<String, dynamic>> orderSetPrepState(int id, String state) =>
       _post('/api/mobile/v2/admin/order/$id/prep-state', {'state': state});
+
+  /// وضع الطلب على قائمة الانتظار (سبب + رسالة اختيارية + إشعار).
+  Future<Map<String, dynamic>> orderHold(int id, Map<String, dynamic> body) =>
+      _post('/api/mobile/v2/admin/order/$id/hold', body);
+
+  /// استئناف الطلب من قائمة الانتظار.
+  Future<Map<String, dynamic>> orderResume(int id, {bool notify = true}) =>
+      _post('/api/mobile/v2/admin/order/$id/resume', {'notify': notify});
+
+  /// طلبات ربط العملاء السابقين (دمج العضوية).
+  Future<Map<String, dynamic>> mergeRequests() =>
+      UellowApi.instance.getRaw(
+          '/api/mobile/v2/admin/merge-requests', auth: true);
+  Future<Map<String, dynamic>> mergeApprove(int id) =>
+      _post('/api/mobile/v2/admin/merge-request/$id/approve');
+  Future<Map<String, dynamic>> mergeReject(int id) =>
+      _post('/api/mobile/v2/admin/merge-request/$id/reject');
+
+  /// منح/سحب صلاحية الجرد لمستخدم بالهاتف.
+  Future<Map<String, dynamic>> stocktakeGrant(String phone, bool allow) =>
+      _post('/api/mobile/v2/admin/stocktake/grant',
+          {'phone': phone, 'allow': allow});
+  Future<Map<String, dynamic>> stocktakeGranted() =>
+      UellowApi.instance.getRaw(
+          '/api/mobile/v2/admin/stocktake/granted', auth: true);
+  Future<Map<String, dynamic>> stocktakeUsers(String q) =>
+      UellowApi.instance.getRaw('/api/mobile/v2/admin/stocktake/users',
+          query: {'q': q}, auth: true);
+  Future<Map<String, dynamic>> stocktakeGrantById(int partnerId, bool allow) =>
+      _post('/api/mobile/v2/admin/stocktake/grant',
+          {'partner_id': partnerId, 'allow': allow});
+  Future<Map<String, dynamic>> staffSetBarcode(int tmplId, String barcode) =>
+      _post('/api/mobile/v2/staff/product/$tmplId/barcode',
+          {'barcode': barcode});
 
   // ── v2.2.151 — إشعار مخصّص / تعديل أصناف / مستندات طلب ──
   Future<Map<String, dynamic>> orderNotify(

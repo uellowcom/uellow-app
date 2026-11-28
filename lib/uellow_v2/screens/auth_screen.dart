@@ -103,8 +103,8 @@ class _AuthScreenState extends State<AuthScreen> {
             const SizedBox(height: 8),
             Text(
                 ar
-                    ? 'أنت عميل سابق لدينا — ربطنا حسابك بكل مشترياتك ونقاطك السابقة. كل شيء بانتظارك.'
-                    : 'You are a returning customer — your account is linked to all your past purchases and points.',
+                    ? 'أنت عميل سابق لدينا! سجلك قيد المراجعة للربط بحسابك — سيصلك إشعار فور الموافقة، وتقدر تستخدم حسابك عادي الآن.'
+                    : 'You are a returning customer! Your records are under review to be linked — we will notify you once approved. Use your account normally meanwhile.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 13.5, color: Color(0xFF6B5A37), fontWeight: FontWeight.w600, height: 1.6)),
             const SizedBox(height: 20),

@@ -31,6 +31,7 @@ import '../widgets/flash_banner.dart';
 import '../widgets/product_card.dart';
 import '../services/admin_mode.dart';
 import 'admin/admin_product_sheet.dart';
+import 'barcode_scan_screen.dart';
 
 class ProductScreen extends StatefulWidget {
   const ProductScreen({super.key, required this.productId});
@@ -231,6 +232,7 @@ class _ProductScreenState extends State<ProductScreen> with RouteAware {
       SliverToBoxAdapter(child: _Gallery(
         images: gallery, videos: p.videos, page: _galleryPage,
         promo: p.promo, productId: p.id,
+        barcode: p.barcode,
         onChanged: (i) => setState(() => _galleryPage = i),
         onShare: () => Share.share(
           'Check out ${p.name.current(UellowApi.instance.lang)} on Uellow\n'
@@ -572,6 +574,127 @@ class _DeferMountState extends State<_DeferMount> {
       _ready ? widget.child : SizedBox(height: widget.minHeight);
 }
 
+// v2.2.188 — admin-only quick barcode update on the product page.
+class _BarcodeAdminBtn extends StatefulWidget {
+  const _BarcodeAdminBtn(
+      {required this.productId, required this.initialBarcode});
+  final int productId;
+  final String initialBarcode;
+  @override
+  State<_BarcodeAdminBtn> createState() => _BarcodeAdminBtnState();
+}
+
+class _BarcodeAdminBtnState extends State<_BarcodeAdminBtn> {
+  late String _barcode = widget.initialBarcode;
+  bool _saving = false;
+
+  Future<void> _openDialog() async {
+    final ar = UellowApi.instance.lang == 'ar';
+    final ctrl = TextEditingController(text: _barcode);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (dctx) => StatefulBuilder(builder: (dctx, setD) {
+        return AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18)),
+          title: Row(children: [
+            const Icon(Icons.qr_code_2, color: UellowColors.darkBrown),
+            const SizedBox(width: 8),
+            Expanded(child: Text(ar ? 'تحديث الباركود' : 'Update barcode',
+                style: const TextStyle(
+                    fontWeight: FontWeight.w900, fontSize: 16))),
+          ]),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: ctrl, autofocus: true,
+              decoration: InputDecoration(
+                hintText: ar ? 'ادخل أو امسح الباركود' : 'Enter or scan barcode',
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: const Icon(Icons.qr_code_scanner),
+                  tooltip: ar ? 'مسح' : 'Scan',
+                  onPressed: () async {
+                    final code = await Navigator.push<String>(dctx,
+                        MaterialPageRoute(builder: (_) =>
+                            const BarcodeScanScreen(returnRaw: true)));
+                    if (code != null && code.isNotEmpty) {
+                      setD(() => ctrl.text = code);
+                    }
+                  },
+                ),
+              )),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dctx),
+                child: Text(ar ? 'إلغاء' : 'Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: UellowColors.darkBrown),
+              onPressed: () => Navigator.pop(dctx, ctrl.text.trim()),
+              child: Text(ar ? 'حفظ' : 'Save',
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.w800))),
+          ],
+        );
+      }),
+    );
+    if (saved == null) return;
+    setState(() => _saving = true);
+    try {
+      await AdminApi.instance.staffSetBarcode(widget.productId, saved);
+      if (!mounted) return;
+      setState(() { _barcode = saved; _saving = false; });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ar ? 'تم تحديث الباركود ✓' : 'Barcode updated ✓'),
+        backgroundColor: const Color(0xFF15803D)));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ar ? 'تعذّر الحفظ' : 'Save failed'),
+        backgroundColor: UellowColors.danger));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: AdminMode.canStocktake,
+      builder: (ctx, canST, _) {
+        if (!canST) return const SizedBox.shrink();
+        final has = _barcode.trim().isNotEmpty;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _saving ? null : _openDialog,
+          child: Container(
+            width: 38, height: 38,
+            decoration: BoxDecoration(
+              color: has ? const Color(0xE6117A3D) : const Color(0xE6241302),
+              shape: BoxShape.circle,
+              border: Border.all(color: has
+                  ? const Color(0x8834D399) : const Color(0x66F5C320)),
+              boxShadow: const [BoxShadow(
+                  color: Color(0x33000000), blurRadius: 5,
+                  offset: Offset(0, 2))],
+            ),
+            child: _saving
+                ? const Padding(padding: EdgeInsets.all(10),
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white))
+                : Stack(alignment: Alignment.center, children: [
+                    Icon(Icons.qr_code_2, size: 19,
+                        color: has ? Colors.white : UellowColors.yellow),
+                    if (has) const Positioned(right: 3, bottom: 3,
+                        child: Icon(Icons.check_circle, size: 11,
+                            color: Color(0xFFBBF7D0))),
+                  ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _Gallery extends StatelessWidget {
   const _Gallery({
     required this.images, required this.videos,
@@ -580,9 +703,11 @@ class _Gallery extends StatelessWidget {
     this.promo,
     this.onCompare,
     this.productId,
+    this.barcode = '',
   });
   // v2.2.11 — admin shield on the product image opens the product admin sheet.
   final int? productId;
+  final String barcode;
   final Map<String, dynamic>? promo;
   final List<String> images;
   final List<UellowProductVideo> videos;
@@ -689,6 +814,10 @@ class _Gallery extends StatelessWidget {
                     ),
                   ),
           )),
+        // admin-only: update barcode (green + check when one exists)
+        if (productId != null) Positioned(top: 106, left: 14,
+          child: _BarcodeAdminBtn(
+              productId: productId!, initialBarcode: barcode)),
         Positioned(top: 14, right: 14, child: Row(children: [
           // v2.1.58 — compare (product PAGE only, never on cards per spec)
           if (onCompare != null) ...[

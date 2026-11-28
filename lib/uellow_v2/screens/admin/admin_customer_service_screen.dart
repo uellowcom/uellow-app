@@ -16,6 +16,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../api/uellow_api.dart';
 import '../../theme/uellow_theme.dart';
+import 'admin_orders_screen.dart';
 
 const _teal = Color(0xFF2F7D72);
 const _tealDark = Color(0xFF1F5A52);
@@ -414,6 +415,97 @@ class _ChatDetailState extends State<_ChatDetail> {
     }
   }
 
+  void _openOrderSheet(Map<String, dynamic> lo) {
+    final id = (lo['id'] ?? 0) as int;
+    showModalBottomSheet(
+      context: context, backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (_) => SafeArea(child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+        child: Column(mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const Icon(Icons.receipt_long_rounded, color: _tealDark),
+            const SizedBox(width: 8),
+            Expanded(child: Text(
+                '${lo['name']} \u00b7 ${lo['amount']} ${_ar ? '\u062f.\u0643' : 'KWD'}',
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
+                    color: UellowColors.darkBrown))),
+          ]),
+          const SizedBox(height: 14),
+          if (id > 0) FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: _teal),
+            onPressed: () { Navigator.pop(context); Navigator.push(context,
+                MaterialPageRoute(builder: (_) => AdminOrderDetailScreen(orderId: id))); },
+            icon: const Icon(Icons.open_in_new_rounded),
+            label: Text(_ar ? '\u0641\u062a\u062d \u062a\u0641\u0627\u0635\u064a\u0644 \u0627\u0644\u0637\u0644\u0628' : 'Open order details')),
+          const SizedBox(height: 8),
+          if (id > 0) OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF15803D)),
+            onPressed: () { Navigator.pop(context); _grantCoupon(id); },
+            icon: const Icon(Icons.card_giftcard_rounded),
+            label: Text(_ar ? '\ud83c\udf81 \u0645\u0646\u062d \u062e\u0635\u0645 \u0639\u0644\u0649 \u0647\u0630\u0627 \u0627\u0644\u0637\u0644\u0628' : '\ud83c\udf81 Grant a discount')),
+        ]),
+      )));
+  }
+
+  Future<void> _grantCoupon(int orderId) async {
+    String type = 'amount';
+    final valCtl = TextEditingController();
+    final noteCtl = TextEditingController();
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) {
+      return StatefulBuilder(builder: (ctx, setD) => AlertDialog(
+        title: Text(_ar ? '\u0645\u0646\u062d \u062e\u0635\u0645 \u0639\u0644\u0649 \u0627\u0644\u0637\u0644\u0628' : 'Grant order discount'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            Expanded(child: RadioListTile<String>(contentPadding: EdgeInsets.zero,
+              value: 'amount', groupValue: type, dense: true,
+              title: Text(_ar ? '\u0645\u0628\u0644\u063a (\u062f.\u0643)' : 'KWD'),
+              onChanged: (v) => setD(() => type = v!))),
+            Expanded(child: RadioListTile<String>(contentPadding: EdgeInsets.zero,
+              value: 'percent', groupValue: type, dense: true,
+              title: Text(_ar ? '\u0646\u0633\u0628\u0629 %' : '%'),
+              onChanged: (v) => setD(() => type = v!))),
+          ]),
+          TextField(controller: valCtl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: _ar ? '\u0627\u0644\u0642\u064a\u0645\u0629' : 'Value')),
+          TextField(controller: noteCtl,
+            decoration: InputDecoration(labelText: _ar ? '\u0645\u0644\u0627\u062d\u0638\u0629 (\u0627\u062e\u062a\u064a\u0627\u0631\u064a)' : 'Note (optional)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+            child: Text(_ar ? '\u0625\u0644\u063a\u0627\u0621' : 'Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true),
+            child: Text(_ar ? '\u062a\u0637\u0628\u064a\u0642' : 'Apply')),
+        ],
+      ));
+    });
+    if (confirmed != true) return;
+    final v = double.tryParse(valCtl.text.trim()) ?? 0;
+    if (v <= 0) return;
+    try {
+      final r = await UellowApi.instance.postRaw(
+        '/api/mobile/v2/admin/cs/order-coupon',
+        body: {'chat_id': _chatId, 'order_id': orderId, 'disc_type': type,
+               'value': v, 'note': noteCtl.text.trim()}, auth: true);
+      final d = r['data'];
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_ar
+            ? '\u062a\u0645 \u0627\u0644\u062e\u0635\u0645 \u2713 \u0627\u0644\u0625\u062c\u0645\u0627\u0644\u064a \u0627\u0644\u062c\u062f\u064a\u062f: ${d?['new_total']} \u062f.\u0643'
+            : 'Discount applied \u2713 New total: ${d?['new_total']}'),
+        backgroundColor: const Color(0xFF15803D)));
+      _fetch();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_ar ? '\u062a\u0639\u0630\u0651\u0631 \u062a\u0637\u0628\u064a\u0642 \u0627\u0644\u062e\u0635\u0645' : 'Failed'),
+        backgroundColor: UellowColors.danger));
+    }
+  }
+
   Future<void> _reply({String? text, String? image, int? productId, String? file, String? fileName, bool internal = false}) async {
     if (_sending) return;
     setState(() => _sending = true);
@@ -529,9 +621,15 @@ class _ChatDetailState extends State<_ChatDetail> {
             Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5)),
             Row(children: [
-              Container(width: 7, height: 7, decoration: const BoxDecoration(color: _online, shape: BoxShape.circle)),
+              Container(width: 7, height: 7, decoration: BoxDecoration(
+                  color: (widget.chat['online'] == true)
+                      ? _online : const Color(0xFF9CA3AF),
+                  shape: BoxShape.circle)),
               const SizedBox(width: 5),
-              Text(_ar ? 'عميل' : 'Customer', style: const TextStyle(fontSize: 11, color: Colors.white70)),
+              Text((widget.chat['online'] == true)
+                      ? (_ar ? 'متصل الآن' : 'Online')
+                      : (_ar ? 'غير متصل' : 'Offline'),
+                  style: const TextStyle(fontSize: 11, color: Colors.white70)),
             ]),
           ])),
         ]),
@@ -747,12 +845,21 @@ class _ChatDetailState extends State<_ChatDetail> {
     final phone = (_customer['phone'] ?? '').toString();
     if (oc == 0 && lo == null && phone.isEmpty) return const SizedBox.shrink();
     final items = <Widget>[];
-    void add(IconData ic, String txt) => items.add(Row(mainAxisSize: MainAxisSize.min, children: [
+    void add(IconData ic, String txt, {VoidCallback? onTap}) {
+      final row = Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(ic, size: 13, color: _tealDark), const SizedBox(width: 4),
-          Text(txt, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: UellowColors.darkBrown)),
-        ]));
+          Text(txt, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700,
+              color: onTap != null ? _tealDark : UellowColors.darkBrown,
+              decoration: onTap != null ? TextDecoration.underline : null)),
+          if (onTap != null) ...[const SizedBox(width: 3),
+            const Icon(Icons.open_in_new_rounded, size: 12, color: _tealDark)],
+        ]);
+      items.add(onTap == null ? row : InkWell(onTap: onTap, child: row));
+    }
     add(Icons.shopping_bag_rounded, _ar ? '$oc طلب' : '$oc orders');
-    if (lo is Map) add(Icons.receipt_long_rounded, '${lo['name']} · ${lo['amount']} ${_ar ? 'د.ك' : 'KWD'}');
+    if (lo is Map) add(Icons.receipt_long_rounded,
+        '${lo['name']} · ${lo['amount']} ${_ar ? 'د.ك' : 'KWD'}',
+        onTap: () => _openOrderSheet(Map<String, dynamic>.from(lo)));
     if (phone.isNotEmpty) add(Icons.phone_rounded, phone);
     final rating = (_customer['rating'] ?? 0);
     if (rating is int && rating > 0) add(Icons.star_rounded, '$rating/5');
