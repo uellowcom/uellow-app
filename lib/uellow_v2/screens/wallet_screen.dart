@@ -38,6 +38,21 @@ class _WalletScreenState extends State<WalletScreen> {
       if (b['success'] == true) {
         final d = b['data'] as Map<String, dynamic>;
         final bal = d['balance'] as Map<String, dynamic>;
+        double gift = 0; String giftSym = 'KD'; String? giftExp;
+        try {
+          final gr = await http.get(Uri.parse(
+              '${UellowApi.instance.baseUrl}/api/mobile/v2/welcome/balance'), headers: hdr);
+          final gb = jsonDecode(utf8.decode(gr.bodyBytes)) as Map<String, dynamic>;
+          if (gb['success'] == true) {
+            final gd = gb['data'] as Map<String, dynamic>;
+            if (gd['has'] == true) {
+              final ga = gd['amount'] as Map<String, dynamic>;
+              gift = (ga['amount'] ?? 0).toDouble();
+              giftSym = (ga['symbol'] ?? 'KD').toString();
+              giftExp = gd['expiry'] as String?;
+            }
+          }
+        } catch (_) {}
         return _WalletData(
           balance: (bal['amount'] ?? 0).toDouble(),
           symbol:  (bal['symbol'] ?? 'KD').toString(),
@@ -45,6 +60,7 @@ class _WalletScreenState extends State<WalletScreen> {
           canSend:     (d['can_send'] ?? false) as bool,
           canTopup:    (d['can_topup'] ?? false) as bool,
           canGiftCard: (d['can_giftcard'] ?? false) as bool,
+          giftCredit: gift, giftSymbol: giftSym, giftExpiry: giftExp,
         );
       }
     } catch (_) {}
@@ -93,6 +109,7 @@ class _WalletScreenState extends State<WalletScreen> {
                   onSend: () => _openSend(d),
                   onGift: _openGift,
                   onHistory: () { Scrollable.ensureVisible(context); }),
+              if (d.giftCredit > 0) _GiftCreditCard(data: d, ar: ar),
               _PerksRow(ar: ar),
               _Transactions(txs: d.transactions, ar: ar),
               const SizedBox(height: 30),
@@ -109,6 +126,7 @@ class _WalletData {
     required this.balance, required this.symbol,
     required this.transactions,
     this.canSend = false, this.canTopup = false, this.canGiftCard = false,
+    this.giftCredit = 0, this.giftSymbol = 'KD', this.giftExpiry,
   });
   factory _WalletData.empty() => _WalletData(
       balance: 0, symbol: 'KD', transactions: const []);
@@ -116,6 +134,62 @@ class _WalletData {
   final String symbol;
   final List<Map<String, dynamic>> transactions;
   final bool canSend, canTopup, canGiftCard;
+  final double giftCredit;
+  final String giftSymbol;
+  final String? giftExpiry;
+}
+
+class _GiftCreditCard extends StatelessWidget {
+  const _GiftCreditCard({required this.data, required this.ar});
+  final _WalletData data;
+  final bool ar;
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+            colors: [Color(0xFFFFF7DF), Color(0xFFFFFDF4)]),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFEFCF74)),
+        boxShadow: [
+          BoxShadow(
+              color: const Color(0xFFE0A800).withValues(alpha: 0.15),
+              blurRadius: 14, offset: const Offset(0, 6)),
+        ],
+      ),
+      child: Row(children: [
+        Container(
+          width: 46, height: 46,
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: SweepGradient(colors: [
+              Color(0xFFC98400), Color(0xFFFFE98A), Color(0xFFF5C320),
+              Color(0xFFE0A800), Color(0xFFC98400),
+            ]),
+          ),
+          child: const Center(child: Text('🎁', style: TextStyle(fontSize: 22))),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(ar ? 'رصيد الهدية' : 'Gift credit',
+                style: const TextStyle(
+                    fontWeight: FontWeight.w900, fontSize: 14,
+                    color: UellowColors.ink)),
+            Text(ar ? 'يُطبّق تلقائيًا عند الدفع' : 'Applied automatically at checkout',
+                style: const TextStyle(
+                    fontSize: 11.5, color: Color(0xFF9A7A2A))),
+          ]),
+        ),
+        Text('${data.giftCredit.toStringAsFixed(3)} ${data.giftSymbol}',
+            style: const TextStyle(
+                fontWeight: FontWeight.w900, fontSize: 17,
+                color: Color(0xFFC98400))),
+      ]),
+    );
+  }
 }
 
 // ─── Hero ──────────────────────────────────────────────────────────
