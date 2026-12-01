@@ -14,6 +14,7 @@ import '../../api/uellow_api.dart';
 import '../../api/uellow_models.dart';
 import '../router/uellow_router.dart';
 import '../theme/uellow_theme.dart';
+import '../widgets/welcome_cart_banner.dart';
 import '../widgets/product_card.dart';
 import '../widgets/updating_pane.dart';
 
@@ -579,6 +580,8 @@ class _CartScreenState extends State<CartScreen> {
           onSelectToggle: () => _toggleSelected(cart.lines[i].id),
         ),
       ),
+      // Welcome-gift status banner (why the gift did/didn't apply).
+      SliverToBoxAdapter(child: WelcomeCartBanner(sig: '${cart.lineCount}')),
       // Free-shipping progress stays — it's an incentive, not a method picker.
       if (cart.freeShipping != null)
         SliverToBoxAdapter(child: _DeliveryBar(info: cart.freeShipping!)),
