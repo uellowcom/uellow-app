@@ -24,6 +24,7 @@ import '../../api/uellow_endpoints.dart';
 import '../../api/uellow_models.dart';
 import '../router/uellow_router.dart';
 import '../services/ads_service.dart';
+import '../services/welcome_gift_service.dart';
 import '../theme/uellow_theme.dart';
 import '../widgets/product_card.dart';
 import '../widgets/review_requests_strip.dart';
@@ -64,6 +65,10 @@ class _HomeScreenState extends State<HomeScreen> {
       // v2.2.116 — «هدية يلو» launch popup (once/day) if the user is eligible.
       Future.delayed(const Duration(milliseconds: 1400), () {
         if (mounted) _maybeShowGift();
+      });
+      // Welcome / gift credit — celebration popup ~10s after open.
+      Future.delayed(const Duration(seconds: 10), () {
+        if (mounted) WelcomeGiftService.maybeShow(context);
       });
     });
     // v2.1.29 — warm the wishlist cache so card hearts render red.
