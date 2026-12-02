@@ -109,7 +109,6 @@ class _WalletScreenState extends State<WalletScreen> {
                   onSend: () => _openSend(d),
                   onGift: _openGift,
                   onHistory: () { Scrollable.ensureVisible(context); }),
-              if (d.giftCredit > 0) _GiftCreditCard(data: d, ar: ar),
               _PerksRow(ar: ar),
               _Transactions(txs: d.transactions, ar: ar),
               const SizedBox(height: 30),
@@ -139,58 +138,6 @@ class _WalletData {
   final String? giftExpiry;
 }
 
-class _GiftCreditCard extends StatelessWidget {
-  const _GiftCreditCard({required this.data, required this.ar});
-  final _WalletData data;
-  final bool ar;
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-            colors: [Color(0xFFFFF7DF), Color(0xFFFFFDF4)]),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFEFCF74)),
-        boxShadow: [
-          BoxShadow(
-              color: const Color(0xFFE0A800).withValues(alpha: 0.15),
-              blurRadius: 14, offset: const Offset(0, 6)),
-        ],
-      ),
-      child: Row(children: [
-        Container(
-          width: 46, height: 46,
-          decoration: const BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: SweepGradient(colors: [
-              Color(0xFFC98400), Color(0xFFFFE98A), Color(0xFFF5C320),
-              Color(0xFFE0A800), Color(0xFFC98400),
-            ]),
-          ),
-          child: const Center(child: Text('🎁', style: TextStyle(fontSize: 22))),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(ar ? 'رصيد الهدية' : 'Gift credit',
-                style: const TextStyle(
-                    fontWeight: FontWeight.w900, fontSize: 14,
-                    color: UellowColors.ink)),
-            Text(ar ? 'يُطبّق تلقائيًا عند الدفع' : 'Applied automatically at checkout',
-                style: const TextStyle(
-                    fontSize: 11.5, color: Color(0xFF9A7A2A))),
-          ]),
-        ),
-        Text('${data.giftCredit.toStringAsFixed(3)} ${data.giftSymbol}',
-            style: const TextStyle(
-                fontWeight: FontWeight.w900, fontSize: 17,
-                color: Color(0xFFC98400))),
-      ]),
-    );
-  }
-}
 
 // ─── Hero ──────────────────────────────────────────────────────────
 
@@ -233,6 +180,31 @@ class _Hero extends StatelessWidget {
                 style: const TextStyle(fontSize: 18,
                     fontWeight: FontWeight.w700, color: UellowColors.yellowLight)),
           ])),
+          if (data.giftCredit > 0) ...[
+            const SizedBox(height: 9),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+              decoration: BoxDecoration(
+                color: const Color(0x33FFD340),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: const Color(0x55FFD340)),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Text('🎁', style: TextStyle(fontSize: 14)),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    ar
+                        ? '+ ${data.giftCredit.toStringAsFixed(3)} ${_localizedSymbol(data.giftSymbol, ar)} رصيد هدية · يُطبّق تلقائيًا عند الدفع'
+                        : '+ ${data.giftCredit.toStringAsFixed(3)} ${data.giftSymbol} gift credit · applies at checkout',
+                    style: const TextStyle(
+                        fontSize: 11.5, fontWeight: FontWeight.w800,
+                        color: UellowColors.yellowLight),
+                  ),
+                ),
+              ]),
+            ),
+          ],
           const SizedBox(height: 18),
           Row(children: [
             Expanded(child: _action(icon: Icons.swap_horiz,

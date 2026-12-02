@@ -119,6 +119,18 @@ class FcmService {
                 builder: (_) => GroupLammaScreen(code: code.toUpperCase())));
           }
           break;
+        case 'cs':
+        case 'support':
+        case 'helpdesk':
+          // customer-service / support notification -> open the live chat
+          nav.pushNamed(Routes.beena);
+          break;
+        case 'screen':
+          final v = (data['value'] ?? '').toString();
+          if (v == 'support' || v == 'cs') {
+            nav.pushNamed(Routes.beena);
+          }
+          break;
         default:
           // Unknown / silent payloads — nothing to open.
           break;
