@@ -506,6 +506,7 @@ class _ManagementGridState extends State<_ManagementGrid> {
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
       child: GridView.count(
         crossAxisCount: 2, shrinkWrap: true,
+        clipBehavior: Clip.none,
         physics: const NeverScrollableScrollPhysics(),
         crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.55,
         children: [for (final it in items) _tile(it)],
