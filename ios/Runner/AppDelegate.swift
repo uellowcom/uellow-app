@@ -12,10 +12,15 @@ import AppTrackingTransparency
 // The Live Activity itself is declared in a separate Widget Extension
 // target (UellowLiveActivity/UellowLiveActivity.swift). The shared
 // UellowOrderAttributes type lives in Runner/UellowOrderAttributes.swift
-// (compiled into both targets). When the channel receives an 'update'
-// call before the activity exists, it requests one; subsequent calls
-// update the current one. The activity ends on the explicit 'end' call
-// (or after 8 hours, per the system policy).
+// (compiled into both targets).
+//
+// v2.2.201 — UIScene lifecycle adoption. iOS 26/27 terminates at launch any
+// app built with the iOS 26 SDK that has NOT adopted the UIScene lifecycle
+// (EXC_BREAKPOINT in UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption).
+// Under scenes, the window + FlutterViewController only exist once the scene
+// connects, so all window-dependent setup moved from didFinishLaunching to
+// sceneWillConnect(window:launchURL:). The SceneDelegate (below, same module)
+// forwards the scene callbacks. Pattern mirrors rustdesk PR #16776.
 // =============================================================================
 
 @main
@@ -28,6 +33,17 @@ import AppTrackingTransparency
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        // UIScene lifecycle: the UI (window + FlutterViewController) is NOT
+        // available yet here. All setup is deferred to sceneWillConnect once
+        // the scene provides the window. Do not touch `window` in this method.
+        return true
+    }
+
+    // Called by SceneDelegate when the scene (and the storyboard-created window
+    // that holds the FlutterViewController) is ready. Plugin registration,
+    // MethodChannel wiring, and the Flutter engine handshake all run here.
+    func sceneWillConnect(window: UIWindow?, launchURL: URL?) {
+        self.window = window
         GeneratedPluginRegistrant.register(with: self)
 
         // TikTok Business SDK — Events Manager (Apple App ID 6769010765,
@@ -62,7 +78,14 @@ import AppTrackingTransparency
                 ATTrackingManager.requestTrackingAuthorization { _ in }
             }
         }
-        return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+
+        // Hand off to FlutterAppDelegate now that the window/engine exist. A
+        // launch URL arrives with the scene instead of in launchOptions.
+        var opts: [UIApplication.LaunchOptionsKey: Any] = [:]
+        if let launchURL = launchURL {
+            opts[.url] = launchURL
+        }
+        _ = super.application(UIApplication.shared, didFinishLaunchingWithOptions: opts)
     }
 
     private func handle(call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -87,9 +110,6 @@ import AppTrackingTransparency
                 } else {
                     do {
                         let attrs = UellowOrderAttributes(orderId: orderId)
-                        // v2.2.48 — pushType:.token so iOS issues a per-activity
-                        // APNs token; we forward it to the backend which then
-                        // pushes remote updates even when the app is closed.
                         let activity = try Activity<UellowOrderAttributes>.request(
                             attributes: attrs, contentState: state, pushType: .token)
                         currentActivity = activity
@@ -118,7 +138,8 @@ import AppTrackingTransparency
         }
     }
 
-    // v2.2.48 — راقب توكن دفع النشاط وأرسله إلى Flutter ليُسجَّل في الخادم.
+    // v2.2.48 — observe the activity push token and send it to Flutter for
+    // server registration so the backend can push remote Live Activity updates.
     @available(iOS 16.2, *)
     private func observeLiveActivityToken(
         _ activity: Activity<UellowOrderAttributes>, orderId: Int) {
@@ -136,8 +157,7 @@ import AppTrackingTransparency
 
     // =========================================================================
     // TikTok Business SDK bridge — mirrors the Android MainActivity contract
-    // (channel "uellow/tiktok"). All calls are best-effort; failures never
-    // surface to Flutter as exceptions.
+    // (channel "uellow/tiktok"). All calls are best-effort.
     // =========================================================================
     private func handleTikTok(call: FlutterMethodCall, result: @escaping FlutterResult) {
         let args = call.arguments as? [String: Any] ?? [:]
@@ -164,8 +184,6 @@ import AppTrackingTransparency
         }
     }
 
-    // TTEventName is an NS_TYPED_ENUM (struct wrapping a String); TikTokBaseEvent
-    // takes a plain String, so pass the constant's .rawValue.
     private func ttSimpleEvent(_ key: String) -> TikTokBaseEvent {
         switch key {
         case "LAUNCH_APP":       return TikTokBaseEvent(eventName: TTEventName.launchAPP.rawValue)
@@ -219,5 +237,33 @@ import AppTrackingTransparency
         event.setContents([content])
 
         TikTokBusiness.trackTTEvent(event)
+    }
+}
+
+// =============================================================================
+// SceneDelegate — minimal UIWindowSceneDelegate adopting the UIScene lifecycle
+// (required by the iOS 26 SDK). Kept in this same file so no Xcode project
+// (project.pbxproj) change is needed — it is referenced by class name via
+// $(PRODUCT_MODULE_NAME).SceneDelegate in Info.plist. The window and its root
+// FlutterViewController are created by UIKit from the Main storyboard
+// (UISceneStoryboardFile=Main). Pattern mirrors rustdesk PR #16776.
+// =============================================================================
+class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(
+        _ scene: UIScene,
+        willConnectTo session: UISceneSession,
+        options connectionOptions: UIScene.ConnectionOptions
+    ) {
+        (UIApplication.shared.delegate as? AppDelegate)?.sceneWillConnect(
+            window: window, launchURL: connectionOptions.urlContexts.first?.url)
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+        for context in URLContexts {
+            _ = appDelegate.application(UIApplication.shared, open: context.url, options: [:])
+        }
     }
 }
