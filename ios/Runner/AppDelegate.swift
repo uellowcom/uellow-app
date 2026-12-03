@@ -5,22 +5,19 @@ import TikTokBusinessSDK
 import AppTrackingTransparency
 
 // =============================================================================
-// AppDelegate — registers the com.uellow.liveactivity MethodChannel so the
-// Flutter side can start, update, and end a Live Activity that surfaces
-// the live order status in the Lock Screen + Dynamic Island.
+// AppDelegate — registers the com.uellow.liveactivity + uellow/tiktok
+// MethodChannels and boots the Flutter engine.
 //
-// The Live Activity itself is declared in a separate Widget Extension
-// target (UellowLiveActivity/UellowLiveActivity.swift). The shared
-// UellowOrderAttributes type lives in Runner/UellowOrderAttributes.swift
-// (compiled into both targets).
-//
-// v2.2.201 — UIScene lifecycle adoption. iOS 26/27 terminates at launch any
-// app built with the iOS 26 SDK that has NOT adopted the UIScene lifecycle
-// (EXC_BREAKPOINT in UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption).
-// Under scenes, the window + FlutterViewController only exist once the scene
-// connects, so all window-dependent setup moved from didFinishLaunching to
-// sceneWillConnect(window:launchURL:). The SceneDelegate (below, same module)
-// forwards the scene callbacks. Pattern mirrors rustdesk PR #16776.
+// v2.2.201 — UIScene lifecycle adoption (required by the iOS 26 SDK; apps that
+// do not adopt it are killed at launch — EXC_BREAKPOINT in
+// UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption). Flutter 3.29.3
+// has no FlutterSceneDelegate, so we use the robust pre-warmed-engine pattern:
+//   - AppDelegate.didFinishLaunching runs a shared FlutterEngine, registers all
+//     plugins on it, and wires the MethodChannels to the engine messenger
+//     (the engine exists immediately — no window needed).
+//   - SceneDelegate (below, same module) creates the UIWindow + a
+//     FlutterViewController backed by that engine. No storyboard dependency
+//     (UIMainStoryboardFile/UISceneStoryboardFile removed from Info.plist).
 // =============================================================================
 
 @main
@@ -28,23 +25,16 @@ import AppTrackingTransparency
     private var currentActivity: Any?
     // v2.2.48 — kept so the token observer can call back into Flutter.
     private var laChannel: FlutterMethodChannel?
+    // Shared pre-warmed engine the scene hosts a FlutterViewController on.
+    lazy var flutterEngine = FlutterEngine(name: "uellow_main_engine")
 
     override func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
-        // UIScene lifecycle: the UI (window + FlutterViewController) is NOT
-        // available yet here. All setup is deferred to sceneWillConnect once
-        // the scene provides the window. Do not touch `window` in this method.
-        return true
-    }
-
-    // Called by SceneDelegate when the scene (and the storyboard-created window
-    // that holds the FlutterViewController) is ready. Plugin registration,
-    // MethodChannel wiring, and the Flutter engine handshake all run here.
-    func sceneWillConnect(window: UIWindow?, launchURL: URL?) {
-        self.window = window
-        GeneratedPluginRegistrant.register(with: self)
+        // Boot the engine + register plugins up-front (no window required).
+        flutterEngine.run()
+        GeneratedPluginRegistrant.register(with: flutterEngine)
 
         // TikTok Business SDK — Events Manager (Apple App ID 6769010765,
         // TikTok App ID 7651728981667528722). LaunchApp/Install are auto-tracked.
@@ -52,24 +42,20 @@ import AppTrackingTransparency
             TikTokBusiness.initializeSdk(ttConfig)
         }
 
-        let controller = window?.rootViewController as? FlutterViewController
-        if let controller = controller {
-            let channel = FlutterMethodChannel(
-                name: "com.uellow.liveactivity",
-                binaryMessenger: controller.binaryMessenger)
-            channel.setMethodCallHandler { [weak self] (call, result) in
-                guard let self = self else { return }
-                self.handle(call: call, result: result)
-            }
-            self.laChannel = channel
+        // MethodChannels bind to the engine messenger (available immediately).
+        let messenger = flutterEngine.binaryMessenger
+        let channel = FlutterMethodChannel(
+            name: "com.uellow.liveactivity", binaryMessenger: messenger)
+        channel.setMethodCallHandler { [weak self] (call, result) in
+            guard let self = self else { return }
+            self.handle(call: call, result: result)
+        }
+        self.laChannel = channel
 
-            // TikTok event bridge — same channel/contract as Android.
-            let ttChannel = FlutterMethodChannel(
-                name: "uellow/tiktok",
-                binaryMessenger: controller.binaryMessenger)
-            ttChannel.setMethodCallHandler { [weak self] (call, result) in
-                self?.handleTikTok(call: call, result: result)
-            }
+        let ttChannel = FlutterMethodChannel(
+            name: "uellow/tiktok", binaryMessenger: messenger)
+        ttChannel.setMethodCallHandler { [weak self] (call, result) in
+            self?.handleTikTok(call: call, result: result)
         }
 
         // App Tracking Transparency prompt (iOS 14+) — needed for IDFA attribution.
@@ -79,13 +65,7 @@ import AppTrackingTransparency
             }
         }
 
-        // Hand off to FlutterAppDelegate now that the window/engine exist. A
-        // launch URL arrives with the scene instead of in launchOptions.
-        var opts: [UIApplication.LaunchOptionsKey: Any] = [:]
-        if let launchURL = launchURL {
-            opts[.url] = launchURL
-        }
-        _ = super.application(UIApplication.shared, didFinishLaunchingWithOptions: opts)
+        return super.application(application, didFinishLaunchingWithOptions: launchOptions)
     }
 
     private func handle(call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -138,8 +118,6 @@ import AppTrackingTransparency
         }
     }
 
-    // v2.2.48 — observe the activity push token and send it to Flutter for
-    // server registration so the backend can push remote Live Activity updates.
     @available(iOS 16.2, *)
     private func observeLiveActivityToken(
         _ activity: Activity<UellowOrderAttributes>, orderId: Int) {
@@ -155,10 +133,6 @@ import AppTrackingTransparency
         }
     }
 
-    // =========================================================================
-    // TikTok Business SDK bridge — mirrors the Android MainActivity contract
-    // (channel "uellow/tiktok"). All calls are best-effort.
-    // =========================================================================
     private func handleTikTok(call: FlutterMethodCall, result: @escaping FlutterResult) {
         let args = call.arguments as? [String: Any] ?? [:]
         switch call.method {
@@ -241,12 +215,10 @@ import AppTrackingTransparency
 }
 
 // =============================================================================
-// SceneDelegate — minimal UIWindowSceneDelegate adopting the UIScene lifecycle
-// (required by the iOS 26 SDK). Kept in this same file so no Xcode project
-// (project.pbxproj) change is needed — it is referenced by class name via
-// $(PRODUCT_MODULE_NAME).SceneDelegate in Info.plist. The window and its root
-// FlutterViewController are created by UIKit from the Main storyboard
-// (UISceneStoryboardFile=Main). Pattern mirrors rustdesk PR #16776.
+// SceneDelegate — UIScene lifecycle (required by the iOS 26 SDK). Creates the
+// window and a FlutterViewController backed by AppDelegate.flutterEngine. Kept
+// in this file so no project.pbxproj change is needed (referenced by name via
+// $(PRODUCT_MODULE_NAME).SceneDelegate in Info.plist).
 // =============================================================================
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -256,8 +228,25 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         willConnectTo session: UISceneSession,
         options connectionOptions: UIScene.ConnectionOptions
     ) {
-        (UIApplication.shared.delegate as? AppDelegate)?.sceneWillConnect(
-            window: window, launchURL: connectionOptions.urlContexts.first?.url)
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let appDelegate = UIApplication.shared.delegate as? AppDelegate
+
+        let flutterVC: FlutterViewController
+        if let engine = appDelegate?.flutterEngine {
+            flutterVC = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
+        } else {
+            flutterVC = FlutterViewController(project: nil, nibName: nil, bundle: nil)
+        }
+
+        let win = UIWindow(windowScene: windowScene)
+        win.rootViewController = flutterVC
+        self.window = win
+        appDelegate?.window = win
+        win.makeKeyAndVisible()
+
+        if let url = connectionOptions.urlContexts.first?.url {
+            _ = appDelegate?.application(UIApplication.shared, open: url, options: [:])
+        }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
