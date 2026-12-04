@@ -8,16 +8,21 @@ import AppTrackingTransparency
 // AppDelegate — registers the com.uellow.liveactivity + uellow/tiktok
 // MethodChannels and boots the Flutter engine.
 //
-// v2.2.201 — UIScene lifecycle adoption (required by the iOS 26 SDK; apps that
+// v2.2.202 — UIScene lifecycle adoption (required by the iOS 26 SDK; apps that
 // do not adopt it are killed at launch — EXC_BREAKPOINT in
 // UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption). Flutter 3.29.3
-// has no FlutterSceneDelegate, so we use the robust pre-warmed-engine pattern:
-//   - AppDelegate.didFinishLaunching runs a shared FlutterEngine, registers all
-//     plugins on it, and wires the MethodChannels to the engine messenger
-//     (the engine exists immediately — no window needed).
-//   - SceneDelegate (below, same module) creates the UIWindow + a
-//     FlutterViewController backed by that engine. No storyboard dependency
-//     (UIMainStoryboardFile/UISceneStoryboardFile removed from Info.plist).
+// has no FlutterSceneDelegate, so we adopt the lifecycle the verified way
+// (mirrors rustdesk PR #16776, tested on iOS 27.1):
+//   - Main.storyboard (UISceneStoryboardFile) builds the UIWindow + the
+//     FlutterViewController; UIKit assigns the window to the SceneDelegate
+//     before scene(willConnectTo:) runs.
+//   - didFinishLaunching does NOT register plugins and does NOT call super.
+//     Both are deferred to sceneWillConnect(window:launchURL:), run once the
+//     scene's window exists, then super.didFinishLaunching is invoked there.
+//   - The SceneDelegate class is exposed to the ObjC runtime as a bare
+//     "SceneDelegate" via @objc(SceneDelegate), and Info.plist's
+//     UISceneDelegateClassName is the literal "SceneDelegate" — no reliance on
+//     $(PRODUCT_MODULE_NAME) build-setting expansion.
 // =============================================================================
 
 @main
@@ -25,47 +30,52 @@ import AppTrackingTransparency
     private var currentActivity: Any?
     // v2.2.48 — kept so the token observer can call back into Flutter.
     private var laChannel: FlutterMethodChannel?
-    // Shared pre-warmed engine the scene hosts a FlutterViewController on.
-    lazy var flutterEngine = FlutterEngine(name: "uellow_main_engine")
 
     override func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
-        // Boot the engine + register plugins up-front (no window required).
-        flutterEngine.run()
-        GeneratedPluginRegistrant.register(with: flutterEngine)
-
-        // TikTok Business SDK — Events Manager (Apple App ID 6769010765,
-        // TikTok App ID 7651728981667528722). LaunchApp/Install are auto-tracked.
+        // UIScene: plugin registration + super.didFinishLaunching are deferred to
+        // sceneWillConnect (below), once the storyboard window/VC exist. TikTok init
+        // and the ATT prompt need no view controller, so they stay here.
         if let ttConfig = TikTokConfig(appId: "6769010765", tiktokAppId: "7651728981667528722") {
             TikTokBusiness.initializeSdk(ttConfig)
         }
-
-        // MethodChannels bind to the engine messenger (available immediately).
-        let messenger = flutterEngine.binaryMessenger
-        let channel = FlutterMethodChannel(
-            name: "com.uellow.liveactivity", binaryMessenger: messenger)
-        channel.setMethodCallHandler { [weak self] (call, result) in
-            guard let self = self else { return }
-            self.handle(call: call, result: result)
-        }
-        self.laChannel = channel
-
-        let ttChannel = FlutterMethodChannel(
-            name: "uellow/tiktok", binaryMessenger: messenger)
-        ttChannel.setMethodCallHandler { [weak self] (call, result) in
-            self?.handleTikTok(call: call, result: result)
-        }
-
-        // App Tracking Transparency prompt (iOS 14+) — needed for IDFA attribution.
         if #available(iOS 14, *) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                 ATTrackingManager.requestTrackingAuthorization { _ in }
             }
         }
+        return true
+    }
 
-        return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    // Called by SceneDelegate.scene(willConnectTo:) once UIKit has built the
+    // window + FlutterViewController from Main.storyboard.
+    func sceneWillConnect(window: UIWindow?, launchURL: URL?) {
+        self.window = window
+        GeneratedPluginRegistrant.register(with: self)
+
+        // MethodChannels bind to the storyboard FlutterViewController's messenger.
+        if let flutterVC = window?.rootViewController as? FlutterViewController {
+            let messenger = flutterVC.binaryMessenger
+            let channel = FlutterMethodChannel(
+                name: "com.uellow.liveactivity", binaryMessenger: messenger)
+            channel.setMethodCallHandler { [weak self] (call, result) in
+                guard let self = self else { return }
+                self.handle(call: call, result: result)
+            }
+            self.laChannel = channel
+
+            let ttChannel = FlutterMethodChannel(
+                name: "uellow/tiktok", binaryMessenger: messenger)
+            ttChannel.setMethodCallHandler { [weak self] (call, result) in
+                self?.handleTikTok(call: call, result: result)
+            }
+        }
+
+        var opts: [UIApplication.LaunchOptionsKey: Any] = [:]
+        if let url = launchURL { opts[.url] = url }
+        _ = super.application(UIApplication.shared, didFinishLaunchingWithOptions: opts)
     }
 
     private func handle(call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -215,11 +225,17 @@ import AppTrackingTransparency
 }
 
 // =============================================================================
-// SceneDelegate — UIScene lifecycle (required by the iOS 26 SDK). Creates the
-// window and a FlutterViewController backed by AppDelegate.flutterEngine. Kept
-// in this file so no project.pbxproj change is needed (referenced by name via
-// $(PRODUCT_MODULE_NAME).SceneDelegate in Info.plist).
+// SceneDelegate — UIScene lifecycle (required by the iOS 26 SDK). With
+// UISceneStoryboardFile=Main, UIKit builds the window + FlutterViewController
+// from Main.storyboard and assigns the window to self.window before this runs;
+// we hand it to AppDelegate so plugin registration + super.didFinishLaunching
+// happen against the live FlutterViewController.
+//
+// @objc(SceneDelegate) pins the ObjC runtime name to a bare "SceneDelegate" so
+// Info.plist's literal UISceneDelegateClassName resolves regardless of the
+// Swift module name or Info.plist build-setting expansion.
 // =============================================================================
+@objc(SceneDelegate)
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
 
@@ -228,25 +244,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         willConnectTo session: UISceneSession,
         options connectionOptions: UIScene.ConnectionOptions
     ) {
-        guard let windowScene = scene as? UIWindowScene else { return }
-        let appDelegate = UIApplication.shared.delegate as? AppDelegate
-
-        let flutterVC: FlutterViewController
-        if let engine = appDelegate?.flutterEngine {
-            flutterVC = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
-        } else {
-            flutterVC = FlutterViewController(project: nil, nibName: nil, bundle: nil)
-        }
-
-        let win = UIWindow(windowScene: windowScene)
-        win.rootViewController = flutterVC
-        self.window = win
-        appDelegate?.window = win
-        win.makeKeyAndVisible()
-
-        if let url = connectionOptions.urlContexts.first?.url {
-            _ = appDelegate?.application(UIApplication.shared, open: url, options: [:])
-        }
+        (UIApplication.shared.delegate as? AppDelegate)?.sceneWillConnect(
+            window: self.window,
+            launchURL: connectionOptions.urlContexts.first?.url)
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
