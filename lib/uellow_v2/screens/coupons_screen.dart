@@ -80,13 +80,25 @@ class _CouponsScreenState extends State<CouponsScreen> {
           final all = snap.data ?? const <_Coupon>[];
           final active = all.where((c) => !c.expired).toList();
           final expiredList = all.where((c) => c.expired).toList();
-          final filtered = _tab == 0
-              ? active
-              : _tab == 1
-                  ? active.where((c) => c.kind == 'program' || c.category == 'promotion').toList()
-                  : _tab == 2
-                      ? active.where((c) => c.kind == 'card').toList()
-                      : expiredList;
+          // v2.2.x — eWallet (category=='ewallet') gets its own "Balance"
+          // tab; it is a wallet balance, not a typable coupon code.
+          bool isWalletCoupon(_Coupon c) => c.category == 'ewallet';
+          final promos = active
+              .where((c) => c.kind == 'program' || c.category == 'promotion')
+              .toList();
+          final codes = active
+              .where((c) => c.kind == 'card' && !isWalletCoupon(c))
+              .toList();
+          final wallets = active.where(isWalletCoupon).toList();
+          final filtered = _tab == 1
+              ? promos
+              : _tab == 2
+                  ? codes
+                  : _tab == 3
+                      ? wallets
+                      : _tab == 4
+                          ? expiredList
+                          : active;
           return Column(children: [
             // Tabs
             Container(
@@ -96,12 +108,12 @@ class _CouponsScreenState extends State<CouponsScreen> {
               ),
               child: Row(children: [
                 _tabBtn(ar ? 'الكل' : 'All', 0, active.length),
-                _tabBtn(ar ? 'العروض' : 'Promotions', 1,
-                    active.where((c) => c.kind == 'program' || c.category == 'promotion').length),
-                _tabBtn(ar ? 'كوبوناتي' : 'My Codes', 2,
-                    active.where((c) => c.kind == 'card').length),
+                _tabBtn(ar ? 'العروض' : 'Promotions', 1, promos.length),
+                _tabBtn(ar ? 'الكوبونات' : 'My Codes', 2, codes.length),
+                if (wallets.isNotEmpty)
+                  _tabBtn(ar ? 'الرصيد' : 'Balance', 3, wallets.length),
                 if (expiredList.isNotEmpty)
-                  _tabBtn(ar ? 'منتهية' : 'Expired', 3, expiredList.length),
+                  _tabBtn(ar ? 'منتهية' : 'Expired', 4, expiredList.length),
               ]),
             ),
             Expanded(child: RefreshIndicator(
@@ -264,6 +276,7 @@ class _Coupon {
   final Map<String, String>? reason;
   final int pointsNeeded;
   final bool expired;
+  final double balance;          // v2.2.x — eWallet balance (points)
 
   const _Coupon({
     required this.id, required this.kind,
@@ -274,10 +287,11 @@ class _Coupon {
     this.isAuto = false, required this.color,
     this.daysRemaining, this.status = 'active', this.reason,
     this.pointsNeeded = 0, this.expired = false,
+    this.balance = 0,
   });
 
   factory _Coupon.fromJson(Map<String, dynamic> j) {
-    Map<String, String> _bi(dynamic v) {
+    Map<String, String> bi(dynamic v) {
       if (v is Map) {
         return {
           'en': (v['en'] ?? '').toString(),
@@ -289,13 +303,13 @@ class _Coupon {
     return _Coupon(
       id: (j['id'] ?? 0) as int,
       kind: (j['kind'] ?? 'card').toString(),
-      name: _bi(j['name']),
+      name: bi(j['name']),
       discountText: (j['discount_text'] ?? '—').toString(),
       minAmount: ((j['min_amount'] ?? 0) as num).toDouble(),
       currency: (j['currency'] ?? 'KD').toString(),
       expiry: j['expiry'] as String?,
       code: (j['code'] ?? '').toString(),
-      terms: _bi(j['terms']),
+      terms: bi(j['terms']),
       category: (j['category'] ?? 'general').toString(),
       usableNow: (j['usable_now'] ?? true) as bool,
       isAuto: (j['is_auto'] ?? false) as bool,
@@ -309,6 +323,7 @@ class _Coupon {
           : null,
       pointsNeeded: (j['points_needed'] as num?)?.toInt() ?? 0,
       expired: (j['expired'] ?? false) as bool,
+      balance: ((j['balance'] ?? 0) as num).toDouble(),
     );
   }
 
@@ -592,6 +607,14 @@ class _CouponDialogState extends State<_CouponDialog> {
   Future<void> _use() async {
     final ar = UellowApi.instance.lang == 'ar';
     final code = widget.coupon.code;
+    // eWallet balance auto-applies at checkout; never POST it to apply-coupon
+    // (backend rejects with "cannot be applied with code"). Take the user
+    // shopping — the balance is deducted automatically at payment.
+    if (widget.coupon.category == 'ewallet') {
+      Navigator.of(context).pop();
+      Navigator.of(context).pushNamed('/home');
+      return;
+    }
     if (code.isEmpty) {
       setState(() => _message = ar
           ? 'هذا العرض يُطبق تلقائياً على الطلبات المؤهلة.'
@@ -631,6 +654,7 @@ class _CouponDialogState extends State<_CouponDialog> {
     final ar = UellowApi.instance.lang == 'ar';
     final c = widget.coupon;
     final lang = ar ? 'ar' : 'en';
+    final isWallet = c.category == 'ewallet';
     final hex = c.color.replaceFirst('#', '');
     final accent = Color(0xFF000000 | (int.tryParse(hex, radix: 16) ?? 0xF5C320));
     return Container(
@@ -646,8 +670,28 @@ class _CouponDialogState extends State<_CouponDialog> {
           width: 40, height: 4, margin: const EdgeInsets.only(bottom: 16),
           decoration: BoxDecoration(color: UellowColors.border,
               borderRadius: BorderRadius.circular(2)))),
-        // Discount headline + label
-        Center(child: Container(
+        // Headline: eWallet shows a BALANCE block; others show the discount.
+        if (isWallet) Center(child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF1C5A69), Color(0xFF0D323C)]),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(children: [
+            Text(ar ? 'رصيد المحفظة' : 'Wallet balance',
+                style: const TextStyle(color: Colors.white70, fontSize: 12,
+                    fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Text('${c.balance.toStringAsFixed(3)} ${c.currency}',
+                textDirection: TextDirection.ltr,
+                style: const TextStyle(color: Colors.white, fontSize: 30,
+                    fontWeight: FontWeight.w900, letterSpacing: -0.3)),
+          ]),
+        ))
+        else Center(child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
           decoration: BoxDecoration(
             gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
@@ -668,8 +712,43 @@ class _CouponDialogState extends State<_CouponDialog> {
             : 'Minimum order ${c.minAmount.toStringAsFixed(0)} ${c.currency}',
             style: UT.subtitle)),
         const SizedBox(height: 14),
-        // Code box
-        if (c.code.isNotEmpty) Container(
+        // eWallet: friendly auto-apply note + a QUIET reference number.
+        // (Deliberately NOT styled like a coupon code — that was the bug:
+        //  customers pasted the wallet number into the code field.)
+        if (isWallet) Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE7F6EC),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFBFE6CC)),
+          ),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.check_circle, size: 16, color: Color(0xFF1F8A4C)),
+            const SizedBox(width: 8),
+            Expanded(child: Text(ar
+                ? 'يُطبَّق تلقائياً عند الدفع — لا حاجة لإدخال كود.'
+                : 'Applied automatically at checkout — no code to enter.',
+                style: const TextStyle(color: Color(0xFF1F8A4C),
+                    fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.4))),
+          ]),
+        ),
+        if (isWallet && c.code.isNotEmpty) const SizedBox(height: 10),
+        if (isWallet && c.code.isNotEmpty) Center(child: GestureDetector(
+          onTap: () {
+            Clipboard.setData(ClipboardData(text: c.code));
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                duration: const Duration(seconds: 1),
+                content: Text(ar ? 'تم نسخ رقم المحفظة' : 'Wallet number copied')));
+          },
+          child: Text(
+            (ar ? 'رقم المحفظة (للمرجع): ' : 'Wallet no. (reference): ') + c.code,
+            textDirection: TextDirection.ltr,
+            style: const TextStyle(color: UellowColors.muted,
+                fontSize: 11.5, fontWeight: FontWeight.w600)),
+        )),
+        // Code box (non-wallet coupons only)
+        if (c.code.isNotEmpty && !isWallet) Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
@@ -700,7 +779,7 @@ class _CouponDialogState extends State<_CouponDialog> {
           ]),
         ),
         const SizedBox(height: 14),
-        if (c.termsLabel(lang).isNotEmpty) Container(
+        if (c.termsLabel(lang).isNotEmpty && !isWallet) Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: UellowColors.yellowFaint,
@@ -733,15 +812,18 @@ class _CouponDialogState extends State<_CouponDialog> {
         ),
         const SizedBox(height: 16),
         SizedBox(width: double.infinity, child: ElevatedButton.icon(
-          onPressed: _busy || !c.usableNow ? null : _use,
+          onPressed: _busy || (!isWallet && !c.usableNow) ? null : _use,
           icon: _busy
               ? const SizedBox(width: 16, height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2,
                       color: UellowColors.darkBrown))
-              : const Icon(Icons.local_offer, size: 18),
+              : Icon(isWallet ? Icons.shopping_bag_outlined : Icons.local_offer,
+                  size: 18),
           label: Text(_busy
-              ? (ar ? 'جارٍ التطبيق…' : 'Applying…')
-              : (ar ? 'استخدم الآن' : 'Use now'),
+              ? (ar ? 'جارٍ…' : 'Working…')
+              : isWallet
+                  ? (ar ? 'تسوّق الآن واستخدم رصيدك' : 'Shop & use balance')
+                  : (ar ? 'استخدم الآن' : 'Use now'),
               style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
           style: ElevatedButton.styleFrom(
             backgroundColor: UellowColors.yellow,
