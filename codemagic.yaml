@@ -11,6 +11,14 @@
 workflows:
   ios-appstore:
     name: iOS — App Store release
+    # v2.2.203 — auto-build iOS on push to the hotfix branch (mirrors android-release)
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: 'ios-hotfix-xcode26'
+          include: true
+          source: true
     instance_type: mac_mini_m2
     max_build_duration: 90
     integrations:
