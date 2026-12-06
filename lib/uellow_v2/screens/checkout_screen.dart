@@ -360,42 +360,53 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         // server-side), so a captured payment confirms even if the webview
         // closed early, and a non-captured one is correctly rejected. Poll
         // briefly to catch a slightly-delayed gateway capture.
+        // CRITICAL (S08581 class): a captured KNET/online payment must NEVER
+        // be shown as "failed". The gateway capture can land a few seconds
+        // AFTER the webview closes, so we default to the 'confirming' state and
+        // show the red failure ONLY when the server EXPLICITLY reports a hard,
+        // non-pending, non-paid result. Any uncertainty (still pending, a
+        // network blip, or a slightly-delayed capture) -> 'confirming': the
+        // server-side reconcile cron captures delayed payments within minutes
+        // and pushes a 'payment confirmed' notification.
         bool serverPaid = false;
-        bool serverPending = false;
-        for (int i = 0; i < 6; i++) {
+        bool lastPending = true;   // optimistic default: assume still confirming
+        bool sawResponse = false;
+        for (int i = 0; i < 10; i++) {
           try {
             final st = await UellowApi.instance.orders
                 .verifyPayment(result.orderId);
+            sawResponse = true;
             if (st['paid'] == true || st['confirmed'] == true) {
               serverPaid = true;
               break;
             }
-            serverPending = st['pending'] == true;
-          } catch (_) {}
+            lastPending = st['pending'] == true;
+          } catch (_) {
+            // Network/timeout — keep the optimistic 'pending' default; a false
+            // failure here is the exact bug being fixed.
+          }
           if (!mounted) return;
           await Future.delayed(const Duration(seconds: 2));
         }
         if (!mounted) return;
         if (!serverPaid) {
-          // Deferred capture: a charge was initiated but not yet captured.
-          // Show a 'confirming payment' state, never a false failure.
-          if (serverPending) {
-            Navigator.pushReplacementNamed(context, Routes.orderConfirm,
-              arguments: OrderConfirmationArgs(
-                success: false,
-                pending: true,
-                orderId: result.orderId,
-                orderName: result.orderName,
-              ));
-          } else {
-            Navigator.pushReplacementNamed(context, Routes.orderConfirm,
-              arguments: OrderConfirmationArgs(
-                success: false,
-                failureMessage: ar
-                    ? 'لم يكتمل الدفع — سلتك محفوظة، يمكنك المحاولة مرة أخرى.'
-                    : 'Payment was not completed — your cart is saved, you can try again.',
-              ));
-          }
+          // Hard failure ONLY when the server answered AND it was explicitly
+          // not pending (gateway reported FAILED/DECLINED/… or no charge).
+          final hardFail = sawResponse && !lastPending;
+          Navigator.pushReplacementNamed(context, Routes.orderConfirm,
+            arguments: hardFail
+              ? OrderConfirmationArgs(
+                  success: false,
+                  failureMessage: ar
+                      ? 'لم يكتمل الدفع — سلتك محفوظة، يمكنك المحاولة مرة أخرى.'
+                      : 'Payment was not completed — your cart is saved, you can try again.',
+                )
+              : OrderConfirmationArgs(
+                  success: false,
+                  pending: true,
+                  orderId: result.orderId,
+                  orderName: result.orderName,
+                ));
           return;
         }
       }
