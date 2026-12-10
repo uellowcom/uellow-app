@@ -590,11 +590,9 @@ class _ChatDetailState extends State<_ChatDetail> {
   }
 
   Future<void> _pickFile() async {
-    final r = await FilePicker.platform.pickFiles(withData: true);
-    if (r == null || r.files.isEmpty) return;
-    final f = r.files.first;
-    final bytes = f.bytes ?? (f.path != null ? await File(f.path!).readAsBytes() : null);
-    if (bytes == null) return;
+    final f = await FilePicker.pickFile();        // 13.x: static + PlatformFile?
+    if (f == null) return;
+    final bytes = await f.readAsBytes();
     await _reply(file: base64Encode(bytes), fileName: f.name);
   }
 

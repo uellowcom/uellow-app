@@ -284,11 +284,9 @@ class _BeenaScreenState extends State<BeenaScreen> {
 
   Future<void> _pickFileLive() async {
     try {
-      final r = await FilePicker.platform.pickFiles(withData: true);
-      if (r == null || r.files.isEmpty) return;
-      final f = r.files.first;
-      final bytes = f.bytes ?? (f.path != null ? await File(f.path!).readAsBytes() : null);
-      if (bytes == null) return;
+      final f = await FilePicker.pickFile();        // 13.x: static + PlatformFile?
+      if (f == null) return;
+      final bytes = await f.readAsBytes();
       final b64 = base64Encode(bytes);
       if (mounted) setState(() => _msgs.add(_Msg(isUser: true, text: '📎 ${f.name}')));
       _persist();

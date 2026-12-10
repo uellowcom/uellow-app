@@ -647,14 +647,20 @@ class _AuthScreenState extends State<AuthScreen> {
     }
     setState(() { _busy = true; _err = null; });
     try {
-      final g = GoogleSignIn(serverClientId: clientId, scopes: ['email']);
-      final acc = await g.signIn();
-      if (acc == null) {              // user cancelled
-        if (mounted) setState(() => _busy = false);
-        return;
+      final g = GoogleSignIn.instance;
+      // google_sign_in 7.x: تهيئة لمرّة واحدة (idempotent).
+      try { await g.initialize(serverClientId: clientId); } catch (_) {}
+      late final GoogleSignInAccount acc;
+      try {
+        acc = await g.authenticate();            // 7.x: يرمي عند الإلغاء
+      } on GoogleSignInException catch (e) {
+        if (e.code == GoogleSignInExceptionCode.canceled) {
+          if (mounted) setState(() => _busy = false);
+          return;
+        }
+        rethrow;
       }
-      final auth = await acc.authentication;
-      final idToken = auth.idToken ?? '';
+      final idToken = acc.authentication.idToken ?? '';
       if (idToken.isEmpty) {
         throw UellowApiException(
             code: 'NO_TOKEN',

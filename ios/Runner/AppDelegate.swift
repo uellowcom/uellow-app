@@ -5,64 +5,75 @@ import TikTokBusinessSDK
 import AppTrackingTransparency
 
 // =============================================================================
-// AppDelegate — registers the com.uellow.liveactivity MethodChannel so the
-// Flutter side can start, update, and end a Live Activity that surfaces
-// the live order status in the Lock Screen + Dynamic Island.
+// AppDelegate — يسجّل قناة com.uellow.liveactivity ليبدأ Flutter نشاطًا حيًّا
+// (Live Activity) يُظهر حالة الطلب في شاشة القفل + Dynamic Island.
 //
-// The Live Activity itself is declared in a separate Widget Extension
-// target (UellowLiveActivity/UellowLiveActivity.swift). The shared
-// UellowOrderAttributes type lives in Runner/UellowOrderAttributes.swift
-// (compiled into both targets). When the channel receives an 'update'
-// call before the activity exists, it requests one; subsequent calls
-// update the current one. The activity ends on the explicit 'end' call
-// (or after 8 hours, per the system policy).
+// النشاط الحيّ نفسه معلَن في Widget Extension منفصل
+// (UellowLiveActivity/UellowLiveActivity.swift). نوع UellowOrderAttributes
+// المشترك موجود في Runner/UellowOrderAttributes.swift (يُترجم في الهدفين).
+// عند استقبال 'update' قبل وجود النشاط يطلب واحدًا؛ المكالمات التالية تحدّثه.
+// ينتهي النشاط عند 'end' (أو بعد 8 ساعات حسب سياسة النظام).
+//
+// v2.2.206 — هجرة UIScene (iOS 27 / Xcode 27):
+//   • AppDelegate صار يتبنّى FlutterImplicitEngineDelegate.
+//   • تسجيل الإضافات وإنشاء القنوات انتقلا إلى didInitializeImplicitFlutterEngine
+//     عبر engineBridge.applicationRegistrar.messenger() — بدل الوصول إلى
+//     window?.rootViewController الذي يكرّاش تحت دورة حياة المشاهد.
+//   • تهيئة TikTok وطلب ATT بقيا في didFinishLaunchingWithOptions (لا يحتاجان
+//     محرّك Flutter ولا view controller).
 // =============================================================================
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
     private var currentActivity: Any?
-    // v2.2.48 — kept so the token observer can call back into Flutter.
+    // v2.2.48 — محفوظة ليستطيع مراقب التوكن النداء على Flutter.
     private var laChannel: FlutterMethodChannel?
 
     override func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
-        GeneratedPluginRegistrant.register(with: self)
-
-        // TikTok Business SDK — Events Manager (Apple App ID 6769010765,
-        // TikTok App ID 7651728981667528722). LaunchApp/Install are auto-tracked.
+        // TikTok Business SDK — مدير الأحداث (Apple App ID 6769010765،
+        // TikTok App ID 7651728981667528722). LaunchApp/Install تُتتبَّع تلقائيًّا.
+        // لا يحتاج محرّك Flutter، فيبقى هنا.
         if let ttConfig = TikTokConfig(appId: "6769010765", tiktokAppId: "7651728981667528722") {
             TikTokBusiness.initializeSdk(ttConfig)
         }
 
-        let controller = window?.rootViewController as? FlutterViewController
-        if let controller = controller {
-            let channel = FlutterMethodChannel(
-                name: "com.uellow.liveactivity",
-                binaryMessenger: controller.binaryMessenger)
-            channel.setMethodCallHandler { [weak self] (call, result) in
-                guard let self = self else { return }
-                self.handle(call: call, result: result)
-            }
-            self.laChannel = channel
-
-            // TikTok event bridge — same channel/contract as Android.
-            let ttChannel = FlutterMethodChannel(
-                name: "uellow/tiktok",
-                binaryMessenger: controller.binaryMessenger)
-            ttChannel.setMethodCallHandler { [weak self] (call, result) in
-                self?.handleTikTok(call: call, result: result)
-            }
-        }
-
-        // App Tracking Transparency prompt (iOS 14+) — needed for IDFA attribution.
+        // شفافية تتبّع التطبيقات (iOS 14+) — لازمة لإسناد IDFA.
         if #available(iOS 14, *) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                 ATTrackingManager.requestTrackingAuthorization { _ in }
             }
         }
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    }
+
+    // يُستدعى عند إنشاء محرّك Flutter الضمني — المكان الصحيح تحت دورة حياة UIScene
+    // لتسجيل الإضافات وإنشاء القنوات. نستخدم رسول المحرّك بدل الوصول إلى
+    // window?.rootViewController (الذي يكون nil / يكرّاش في didFinishLaunching).
+    func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+        GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+        let messenger = engineBridge.applicationRegistrar.messenger()
+
+        // قناة النشاط الحيّ.
+        let channel = FlutterMethodChannel(
+            name: "com.uellow.liveactivity",
+            binaryMessenger: messenger)
+        channel.setMethodCallHandler { [weak self] (call, result) in
+            guard let self = self else { return }
+            self.handle(call: call, result: result)
+        }
+        self.laChannel = channel
+
+        // جسر أحداث TikTok — نفس القناة/العقد كأندرويد.
+        let ttChannel = FlutterMethodChannel(
+            name: "uellow/tiktok",
+            binaryMessenger: messenger)
+        ttChannel.setMethodCallHandler { [weak self] (call, result) in
+            self?.handleTikTok(call: call, result: result)
+        }
     }
 
     private func handle(call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -87,9 +98,8 @@ import AppTrackingTransparency
                 } else {
                     do {
                         let attrs = UellowOrderAttributes(orderId: orderId)
-                        // v2.2.48 — pushType:.token so iOS issues a per-activity
-                        // APNs token; we forward it to the backend which then
-                        // pushes remote updates even when the app is closed.
+                        // v2.2.48 — pushType:.token ليُصدر iOS توكن APNs لكل نشاط؛
+                        // نمرّره للخادم ليدفع تحديثات بعيدة حتى والتطبيق مغلق.
                         let activity = try Activity<UellowOrderAttributes>.request(
                             attributes: attrs, contentState: state, pushType: .token)
                         currentActivity = activity
@@ -135,9 +145,8 @@ import AppTrackingTransparency
     }
 
     // =========================================================================
-    // TikTok Business SDK bridge — mirrors the Android MainActivity contract
-    // (channel "uellow/tiktok"). All calls are best-effort; failures never
-    // surface to Flutter as exceptions.
+    // جسر TikTok Business SDK — يماثل عقد MainActivity في أندرويد
+    // (القناة "uellow/tiktok"). كل النداءات أفضل-جهد؛ الفشل لا يظهر لـFlutter.
     // =========================================================================
     private func handleTikTok(call: FlutterMethodCall, result: @escaping FlutterResult) {
         let args = call.arguments as? [String: Any] ?? [:]
@@ -164,8 +173,8 @@ import AppTrackingTransparency
         }
     }
 
-    // TTEventName is an NS_TYPED_ENUM (struct wrapping a String); TikTokBaseEvent
-    // takes a plain String, so pass the constant's .rawValue.
+    // TTEventName هو NS_TYPED_ENUM (بنية تغلّف String)؛ TikTokBaseEvent
+    // يأخذ String عاديًّا، فنمرّر .rawValue للثابت.
     private func ttSimpleEvent(_ key: String) -> TikTokBaseEvent {
         switch key {
         case "LAUNCH_APP":       return TikTokBaseEvent(eventName: TTEventName.launchAPP.rawValue)

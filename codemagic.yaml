@@ -19,13 +19,16 @@ workflows:
         - pattern: 'ios-hotfix-xcode26'
           include: true
           source: true
+        - pattern: 'feat/flutter-upgrade-uiscene'
+          include: true
+          source: true
     instance_type: mac_mini_m2
     max_build_duration: 90
     integrations:
       app_store_connect: uellow_appstore   # نفس اسم التكامل المربوط في Codemagic
     environment:
-      flutter: 3.29.3                       # نفس إصدار الأسطول (16KB + Dart 3.7.2)
-      xcode: 26.6
+      flutter: 3.50.0                       # UIScene default (iOS 27) — Dart 3.x
+      xcode: latest
       cocoapods: default
       groups:
         - appstore                          # يحوي CERTIFICATE_PRIVATE_KEY (مفتاح ثابت)
@@ -146,7 +149,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
-      flutter: 3.29.3                       # نفس إصدار الأسطول
+      flutter: 3.50.0                       # نفس إصدار الأسطول
       groups:
         - android_signing                   # UELLOW_KEYSTORE_BASE64 + UELLOW_KEYSTORE_PASSWORD + UELLOW_KEY_ALIAS
       vars:
@@ -189,7 +192,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
-      flutter: 3.29.3
+      flutter: 3.50.0
       groups:
         - android_signing   # UELLOW_KEYSTORE_BASE64 + UELLOW_KEYSTORE_PASSWORD + UELLOW_KEY_ALIAS
         - app_gallery       # HUAWEI_CLIENT_ID + HUAWEI_CLIENT_SECRET + HUAWEI_APP_ID (Connect API key)
