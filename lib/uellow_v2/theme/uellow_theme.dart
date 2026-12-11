@@ -3,6 +3,7 @@
 // text styles. Used by every v2 screen + widget.
 // =============================================================================
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';   // CupertinoPageTransitionsBuilder انتقل هنا (Flutter 3.44+)
 
 class UellowColors {
   UellowColors._();
