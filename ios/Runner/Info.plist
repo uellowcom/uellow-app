@@ -2,6 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- SKAdNetwork — معرّف شبكة تيك توك (Bytedance) لإسناد تثبيتات iOS 14.5+ عبر SKAN عند رفض تتبّع ATT -->
+	<key>SKAdNetworkItems</key>
+	<array>
+		<dict>
+			<key>SKAdNetworkIdentifier</key>
+			<string>mj797d8u6f.skadnetwork</string>
+		</dict>
+	</array>
 	<!-- التطبيق يستخدم HTTPS/TLS من نظام iOS فقط (تشفير معفى) — يتخطّى سؤال
 	     Export Compliance في كل بناء جديد. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
