@@ -294,7 +294,7 @@ class _SocialMediaSection extends StatelessWidget {
 class _Channel extends StatelessWidget {
   const _Channel({required this.icon, required this.color,
       required this.label, required this.url});
-  final IconData icon;
+  final FaIconData icon;   // font_awesome 11: ثوابت FontAwesomeIcons صارت FaIconData
   final Color color;
   final String label;
   final String url;

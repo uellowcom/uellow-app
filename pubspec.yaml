@@ -38,7 +38,7 @@ dependencies:
   # v2.0.39 — Custom nav icons (PNG/SVG upload)
   flutter_svg: ^2.5.1
   # v2.2.40 — realistic brand glyphs for the social-media row (Account screen)
-  font_awesome_flutter: ^10.7.0
+  font_awesome_flutter: ^11.0.0
   # v2.0.83 — Reels tab (TikTok-style vertical video feed)
   video_player: ^2.14.1
   record: ^7.2.0
