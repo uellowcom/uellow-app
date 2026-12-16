@@ -30,6 +30,7 @@ import '../theme/uellow_theme.dart';
 import 'map_icons.dart';
 import 'helpdesk_screen.dart';
 import 'helpdesk_conversation_screen.dart';
+import 'webview_screen.dart';
 
 class OrderScreen extends StatefulWidget {
   const OrderScreen({super.key, required this.orderId});
@@ -86,7 +87,8 @@ class _OrderScreenState extends State<OrderScreen> {
               // استلام من المعرض (BOPIS): لا يوجد سائق/خريطة توصيل — نعرض
               // بطاقة موقع المعرض وزر بطاقة الاستلام بدلًا من ذلك.
               else if (order.pickup?.isPickup == true) ...[
-                _PickupCard(order: order, pickup: order.pickup!, ar: ar),
+                _PickupCard(order: order, pickup: order.pickup!, ar: ar,
+                    onPaid: _refresh),
                 if (order.timeline.isNotEmpty) _Timeline(timeline: order.timeline, ar: ar),
               ]
               else ...[
@@ -497,11 +499,103 @@ class _ShipmentCard extends StatelessWidget {
 // بطاقة الاستلام من المعرض: تحلّ محلّ خريطة/شريط السائق لطلبات الاستلام.
 // تعرض حالة الاستلام واسم/موقع المعرض وزرّ "بطاقة الاستلام" + الاتجاهات.
 
+// v2026-12-16 — زر «ادفع الآن بالبطاقة» لطلب الاستلام غير المدفوع. يبدأ دفع
+// UPayments المستضاف (بطاقة/كي نت/Apple Pay — بلا تقسيط ولا كاش) ثم يتحقّق من
+// الحالة فعليًا من الخادم ويُحدّث الشاشة.
+class _PickupPayButton extends StatefulWidget {
+  const _PickupPayButton(
+      {required this.order, required this.ar, required this.onPaid});
+  final UellowOrderDetail order;
+  final bool ar;
+  final VoidCallback onPaid;
+  @override
+  State<_PickupPayButton> createState() => _PickupPayButtonState();
+}
+
+class _PickupPayButtonState extends State<_PickupPayButton> {
+  bool _busy = false;
+
+  void _snack(String m, {bool bad = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(m),
+        backgroundColor: bad ? UellowColors.danger : const Color(0xFF15803D)));
+  }
+
+  Future<void> _pay() async {
+    final ar = widget.ar;
+    setState(() => _busy = true);
+    try {
+      final url = await UellowApi.instance.orders.orderPay(widget.order.id);
+      if (!mounted) return;
+      if (url == null || url.isEmpty) {
+        _snack(ar ? 'تعذّر بدء الدفع' : 'Could not start payment', bad: true);
+        return;
+      }
+      await showPaymentSheet(context,
+          url: url, title: ar ? 'الدفع الآمن' : 'Secure payment');
+      if (!mounted) return;
+      // لا نثق بنتيجة الـwebview وحدها — نسأل الخادم عن حالة الدفع الحقيقية.
+      bool paid = false;
+      for (int i = 0; i < 6; i++) {
+        try {
+          final st = await UellowApi.instance.orders
+              .verifyPayment(widget.order.id);
+          if (st['paid'] == true || st['confirmed'] == true) {
+            paid = true;
+            break;
+          }
+        } catch (_) {}
+        if (!mounted) return;
+        await Future.delayed(const Duration(seconds: 2));
+      }
+      if (!mounted) return;
+      if (paid) {
+        _snack(ar ? 'تم الدفع بنجاح ✓' : 'Payment successful ✓');
+        widget.onPaid();
+      } else {
+        _snack(ar ? 'لم يكتمل الدفع بعد' : 'Payment not completed yet',
+            bad: true);
+      }
+    } catch (_) {
+      if (mounted) _snack(ar ? 'تعذّر الدفع' : 'Payment failed', bad: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = widget.ar;
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton.icon(
+        onPressed: _busy ? null : _pay,
+        icon: _busy
+            ? const SizedBox(
+                width: 16, height: 16,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white))
+            : const Icon(Icons.credit_card, size: 18),
+        label: Text(ar ? 'ادفع الآن بالبطاقة' : 'Pay now by card',
+            style: const TextStyle(fontWeight: FontWeight.w900)),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: const Color(0xFF1B5E20),
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(vertical: 13),
+        ),
+      ),
+    );
+  }
+}
+
 class _PickupCard extends StatelessWidget {
-  const _PickupCard({required this.order, required this.pickup, required this.ar});
+  const _PickupCard({required this.order, required this.pickup, required this.ar,
+      required this.onPaid});
   final UellowOrderDetail order;
   final UellowOrderPickup pickup;
   final bool ar;
+  final VoidCallback onPaid;
 
   @override
   Widget build(BuildContext context) {
@@ -552,6 +646,12 @@ class _PickupCard extends StatelessWidget {
                 style: const TextStyle(fontSize: 13,
                     fontWeight: FontWeight.w700, color: UellowColors.ink))),
           ]),
+        ],
+        // v2026-12-16 — «الدفع بالبطاقة عند الاستلام»: زر دفع يظهر فقط
+        // لطلب الاستلام غير المدفوع الذي اختار الدفع عند الاستلام.
+        if (pickup.payAtPickup && !order.isPaid) ...[
+          const SizedBox(height: 14),
+          _PickupPayButton(order: order, ar: ar, onPaid: onPaid),
         ],
         const SizedBox(height: 14),
         Row(children: [
