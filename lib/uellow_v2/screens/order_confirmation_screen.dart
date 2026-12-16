@@ -31,12 +31,15 @@ class OrderConfirmationArgs {
   final String? guestShipping;
   final String? guestShippingPrice;
   final String? guestPayment;
+  // استلام من المعرض (BOPIS) — يُظهر زرّ "عرض بطاقة الاستلام".
+  final bool isPickup;
   const OrderConfirmationArgs({
     required this.success, this.pending = false, this.orderName, this.orderId,
     this.failureMessage, this.summary,
     this.cashbackAmount, this.cashbackCurrency,
     this.guest = false, this.guestAddress,
     this.guestShipping, this.guestShippingPrice, this.guestPayment,
+    this.isPickup = false,
   });
 }
 
@@ -197,12 +200,33 @@ class _OrderConfirmationScreenState extends State<OrderConfirmationScreen>
   Widget _successCtaRow(BuildContext context) {
     final ar = UellowApi.instance.lang == 'ar';
     return Column(children: [
+      // استلام من المعرض: زرّ عرض بطاقة الاستلام (QR) في الأعلى.
+      if (widget.args.isPickup && widget.args.orderId != null) ...[
+        SizedBox(width: double.infinity, child: ElevatedButton.icon(
+          onPressed: () => Navigator.of(context).pushNamed(
+              '/pickup-pass', arguments: {'id': widget.args.orderId}),
+          icon: const Icon(Icons.qr_code_2, size: 16),
+          label: Text(ar ? 'عرض بطاقة الاستلام' : 'Show pickup pass',
+              style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF2E7D32),
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+          ),
+        )),
+        const SizedBox(height: 10),
+      ],
       if (widget.args.orderId != null)
         SizedBox(width: double.infinity, child: ElevatedButton.icon(
           onPressed: () => Navigator.of(context).pushReplacementNamed(
               '/order', arguments: {'id': widget.args.orderId}),
-          icon: const Icon(Icons.local_shipping_outlined, size: 16),
-          label: Text(ar ? 'تتبع طلبك' : 'Track your order',
+          icon: Icon(widget.args.isPickup
+              ? Icons.storefront_outlined
+              : Icons.local_shipping_outlined, size: 16),
+          label: Text(
+              widget.args.isPickup
+                  ? (ar ? 'تتبع طلب الاستلام' : 'Track pickup order')
+                  : (ar ? 'تتبع طلبك' : 'Track your order'),
               style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
           style: ElevatedButton.styleFrom(
             backgroundColor: UellowColors.yellow,

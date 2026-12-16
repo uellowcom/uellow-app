@@ -46,8 +46,9 @@ class _AdminMergeScreenState extends State<AdminMergeScreen> {
       await AdminApi.instance.mergeApprove(id);
       _snack(ar ? 'تم ربط العميل ✓' : 'Customer merged ✓');
       _reload();
-    } catch (_) {
-      _snack(ar ? 'تعذّر الربط' : 'Merge failed', bad: true);
+    } catch (e) {
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      _snack(ar ? 'تعذّر الربط: $msg' : 'Merge failed: $msg', bad: true);
     } finally {
       if (mounted) setState(() => _busy.remove(id));
     }

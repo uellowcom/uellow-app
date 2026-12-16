@@ -1157,7 +1157,7 @@ class _OrdersApi {
   /// gateway's instant webhook / browser-return never fired.
   Future<Map<String, dynamic>> verifyPayment(int orderId) async {
     final res = await _c._get(
-        '/api/mobile/v2/orders/\$orderId/verify-payment', auth: false);
+        '/api/mobile/v2/orders/$orderId/verify-payment', auth: false);
     return (res['data'] as Map?)?.cast<String, dynamic>() ?? const {};
   }
 }

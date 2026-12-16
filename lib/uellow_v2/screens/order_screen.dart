@@ -83,6 +83,12 @@ class _OrderScreenState extends State<OrderScreen> {
               // the local driver map.
               if (order.dropship != null)
                 _WorldTracking(dropship: order.dropship!, ar: ar)
+              // استلام من المعرض (BOPIS): لا يوجد سائق/خريطة توصيل — نعرض
+              // بطاقة موقع المعرض وزر بطاقة الاستلام بدلًا من ذلك.
+              else if (order.pickup?.isPickup == true) ...[
+                _PickupCard(order: order, pickup: order.pickup!, ar: ar),
+                if (order.timeline.isNotEmpty) _Timeline(timeline: order.timeline, ar: ar),
+              ]
               else ...[
                 if (order.deliveryTracking != null) _EtaCard(tracking: order.deliveryTracking!, ar: ar),
                 if (order.deliveryTracking != null)
@@ -165,6 +171,8 @@ class _Header extends StatelessWidget {
     'confirmed' => const Color(0xFF0EA5E9),
     'preparing' => const Color(0xFF8B5CF6),
     'shipping'  => const Color(0xFFF59E0B),
+    'ready_for_pickup' => const Color(0xFF2E7D32),  // جاهز للاستلام
+    'collected' => UellowColors.successDk,           // تم الاستلام
     'delivered' => UellowColors.successDk,
     'cancelled' => UellowColors.muted,
     'returned'  => UellowColors.danger,
@@ -480,6 +488,101 @@ class _ShipmentCard extends StatelessWidget {
                 ])),
             ])),
         ],
+      ]),
+    );
+  }
+}
+
+// ─── Pickup card (BOPIS) ─────────────────────────────────────────────
+// بطاقة الاستلام من المعرض: تحلّ محلّ خريطة/شريط السائق لطلبات الاستلام.
+// تعرض حالة الاستلام واسم/موقع المعرض وزرّ "بطاقة الاستلام" + الاتجاهات.
+
+class _PickupCard extends StatelessWidget {
+  const _PickupCard({required this.order, required this.pickup, required this.ar});
+  final UellowOrderDetail order;
+  final UellowOrderPickup pickup;
+  final bool ar;
+
+  @override
+  Widget build(BuildContext context) {
+    final showroom = pickup.location?.name ?? '';
+    final lat = pickup.location?.lat;
+    final lng = pickup.location?.lng;
+    final state = pickup.state;
+    final statusText = state == 'picked_up'
+        ? (ar ? 'تم الاستلام' : 'Collected')
+        : (state == 'ready'
+            ? (ar ? 'جاهز للاستلام' : 'Ready for pickup')
+            : (ar ? 'قيد التجهيز' : 'Being prepared'));
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFD5EADD)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+            width: 40, height: 40,
+            decoration: const BoxDecoration(
+                color: Color(0xFFE7F7ED), shape: BoxShape.circle),
+            child: const Icon(Icons.storefront_outlined,
+                size: 20, color: Color(0xFF2E7D32)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+            Text(ar ? 'الاستلام من المعرض' : 'Pickup from showroom',
+                style: UT.h3),
+            const SizedBox(height: 2),
+            Text(statusText,
+                style: const TextStyle(fontSize: 12,
+                    fontWeight: FontWeight.w800, color: Color(0xFF1B5E20))),
+          ])),
+        ]),
+        if (showroom.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            const Icon(Icons.place_outlined, size: 16,
+                color: UellowColors.muted),
+            const SizedBox(width: 6),
+            Expanded(child: Text(showroom,
+                style: const TextStyle(fontSize: 13,
+                    fontWeight: FontWeight.w700, color: UellowColors.ink))),
+          ]),
+        ],
+        const SizedBox(height: 14),
+        Row(children: [
+          Expanded(child: ElevatedButton.icon(
+            onPressed: () => Navigator.pushNamed(context, '/pickup-pass',
+                arguments: order),
+            icon: const Icon(Icons.qr_code_2, size: 16),
+            label: Text(ar ? 'بطاقة الاستلام' : 'Pickup pass',
+                style: const TextStyle(fontWeight: FontWeight.w900)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF2E7D32),
+              foregroundColor: Colors.white,
+            ),
+          )),
+          if (lat != null && lng != null) ...[
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: () => launchUrl(
+                  Uri.parse(
+                      'https://www.google.com/maps/search/?api=1&query=$lat,$lng'),
+                  mode: LaunchMode.externalApplication),
+              icon: const Icon(Icons.directions_outlined, size: 16),
+              label: Text(ar ? 'الاتجاهات' : 'Directions',
+                  style: const TextStyle(fontWeight: FontWeight.w800)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF2E7D32),
+                side: const BorderSide(color: Color(0xFF2E7D32)),
+              ),
+            ),
+          ],
+        ]),
       ]),
     );
   }
@@ -884,6 +987,8 @@ class _Timeline extends StatelessWidget {
       'confirmed': Icons.check_circle_outline,
       'preparing': Icons.inventory_2_outlined,
       'shipping':  Icons.delivery_dining_outlined,
+      'ready_for_pickup': Icons.store,   // جاهز للاستلام من المعرض
+      'collected': Icons.check_circle,   // تم الاستلام
       'delivered': Icons.home_outlined,
     }[code] ?? Icons.circle_outlined;
     final isDone = state == 'done';
@@ -1100,6 +1205,13 @@ class _Actions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = <_Action>[
+      // بطاقة الاستلام من المعرض — تظهر أولًا لطلبات الاستلام (BOPIS).
+      if (order.pickup?.isPickup == true)
+        _Action(icon: Icons.qr_code_2,
+            label: ar ? 'بطاقة الاستلام' : 'Pickup pass',
+            primary: true,
+            onTap: () => Navigator.pushNamed(context, '/pickup-pass',
+                arguments: order)),
       // v2.1.42 — customer cancellation (draft/confirmed only). Paid
       // orders raise an admin-approval request instead of cancelling.
       if (order.canCancel)

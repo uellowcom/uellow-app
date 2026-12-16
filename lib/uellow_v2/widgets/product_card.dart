@@ -833,6 +833,20 @@ class _Image extends StatelessWidget {
           ),
           if (display.wishlist) Positioned(bottom: 8, right: 8,
             child: _HeartBtn(filled: faved, onTap: onFav)),
+          // شارة صغيرة في الركن تدل على توفّر المنتج للاستلام من المعرض.
+          if (product.pickup?.available == true && !clean)
+            PositionedDirectional(bottom: 8, start: 8,
+              child: Container(
+                width: 24, height: 24,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2E7D32),
+                  shape: BoxShape.circle,
+                  boxShadow: const [BoxShadow(color: Color(0x33000000),
+                      blurRadius: 4, offset: Offset(0, 2))],
+                ),
+                child: const Icon(Icons.storefront_outlined,
+                    size: 13, color: Colors.white),
+              )),
           // v2.2.10 — 🛡️ admin-only chip: opens the product admin
           // dialog (cost / variants / stock / barcode / prices).
           ValueListenableBuilder<bool>(

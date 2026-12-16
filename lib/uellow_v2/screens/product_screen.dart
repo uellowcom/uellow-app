@@ -4968,7 +4968,43 @@ class _CtaBar extends StatelessWidget {
         boxShadow: [BoxShadow(
             color: Color(0x14000000), blurRadius: 8, offset: Offset(0, -2))],
       ),
-      child: isOut ? _notify(context, product) : _normal(context, product),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        // ── شارة "متوفّر بالمعرض" (الاستلام من المعرض/BOPIS) ──────────
+        if (product.pickup?.available == true) _pickupBadge(context),
+        isOut ? _notify(context, product) : _normal(context, product),
+      ]),
+    );
+  }
+
+  /// شارة خضراء تُظهر توفّر المنتج للاستلام الفوري من المعرض.
+  Widget _pickupBadge(BuildContext context) {
+    final ar = UellowApi.instance.lang == 'ar';
+    final label = product.pickup!.label.current(ar ? 'ar' : 'en');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE7F7ED),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: const Color(0xFF2E7D32), width: 1),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.storefront_outlined,
+                size: 15, color: Color(0xFF2E7D32)),
+            const SizedBox(width: 6),
+            Flexible(child: Text(
+              label.isEmpty
+                  ? (ar ? 'متوفّر بالمعرض' : 'Available in showroom')
+                  : label,
+              style: const TextStyle(
+                  color: Color(0xFF1B5E20), fontSize: 12.5,
+                  fontWeight: FontWeight.w800),
+            )),
+          ]),
+        ),
+      ]),
     );
   }
 

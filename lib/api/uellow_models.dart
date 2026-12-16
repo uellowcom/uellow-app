@@ -409,6 +409,75 @@ class UellowBulkTier {
       );
 }
 
+/// موقع نقطة الاستلام (المعرض) — الاسم والإحداثيات الجغرافية.
+class UellowPickupLocation {
+  final String name;
+  final double? lat;
+  final double? lng;
+  const UellowPickupLocation({required this.name, this.lat, this.lng});
+  factory UellowPickupLocation.fromJson(Map<String, dynamic> j) =>
+      UellowPickupLocation(
+        name: (j['name'] ?? '').toString(),
+        lat: (j['lat'] as num?)?.toDouble(),
+        lng: (j['lng'] as num?)?.toDouble(),
+      );
+}
+
+/// توفّر المنتج للاستلام من المعرض (BOPIS) — تظهر منه شارة "متوفّر بالمعرض".
+/// قد يكون الحقل غائبًا أو available:false فنتعامل معه بأمان.
+class UellowProductPickup {
+  final bool available;
+  final int qty;
+  final int? warehouseId;
+  final UellowText label;
+  final UellowPickupLocation? location;
+  const UellowProductPickup({
+    required this.available,
+    this.qty = 0,
+    this.warehouseId,
+    required this.label,
+    this.location,
+  });
+  factory UellowProductPickup.fromJson(Map<String, dynamic> j) =>
+      UellowProductPickup(
+        available: j['available'] == true,
+        qty: (j['qty'] as num?)?.toInt() ?? 0,
+        warehouseId: (j['warehouse_id'] as num?)?.toInt(),
+        label: UellowText.fromJson(
+            j['label'] ?? {'en': 'Available in showroom', 'ar': 'متوفّر في المعرض'}),
+        location: (j['location'] is Map)
+            ? UellowPickupLocation.fromJson(
+                Map<String, dynamic>.from(j['location'] as Map))
+            : null,
+      );
+}
+
+/// بيانات استلام الطلب من المعرض — حالة الاستلام ورمز بطاقة الاستلام والموقع.
+class UellowOrderPickup {
+  final bool isPickup;
+  final bool payAtPickup;
+  final String? state; // الحالة: ready أو picked_up أو null
+  final String passToken;
+  final UellowPickupLocation? location;
+  const UellowOrderPickup({
+    required this.isPickup,
+    this.payAtPickup = false,
+    this.state,
+    this.passToken = '',
+    this.location,
+  });
+  factory UellowOrderPickup.fromJson(Map<String, dynamic> j) => UellowOrderPickup(
+        isPickup: j['is_pickup'] == true,
+        payAtPickup: j['pay_at_pickup'] == true,
+        state: j['state']?.toString(),
+        passToken: (j['pass_token'] ?? '').toString(),
+        location: (j['location'] is Map)
+            ? UellowPickupLocation.fromJson(
+                Map<String, dynamic>.from(j['location'] as Map))
+            : null,
+      );
+}
+
 class UellowProductCard {
   final int id;
   final UellowText name;
@@ -439,6 +508,8 @@ class UellowProductCard {
   // Uellow World (China dropship) product — cards show an honest "ships
   // worldwide" line instead of the local "delivery in hours" line.
   final bool isWorld;
+  // استلام من المعرض (BOPIS) — متوفّر عند available:true، وإلا null.
+  final UellowProductPickup? pickup;
 
   const UellowProductCard({
     required this.id, required this.name, required this.slug,
@@ -455,6 +526,7 @@ class UellowProductCard {
     this.soldCount = 0,
     this.viewCount = 0,
     this.isWorld = false,
+    this.pickup,
   });
 
   factory UellowProductCard.fromJson(Map<String, dynamic> j) => UellowProductCard(
@@ -484,6 +556,10 @@ class UellowProductCard {
         soldCount: (j['sold_count'] ?? 0) as int,
         viewCount: (j['view_count'] ?? 0) as int,
         isWorld: (j['world'] ?? false) as bool,
+        pickup: (j['pickup'] is Map)
+            ? UellowProductPickup.fromJson(
+                Map<String, dynamic>.from(j['pickup'] as Map))
+            : null,
       );
 }
 
@@ -546,6 +622,7 @@ class UellowProductFull extends UellowProductCard {
     this.flashEndsAt, this.flashTitle,
     this.bundle, this.installments,
     this.specifications = const [],
+    UellowProductPickup? pickup,
   }) : super(
             id: id, name: name, slug: slug, image: image, price: price,
             comparePrice: comparePrice, discountPct: discountPct,
@@ -554,7 +631,7 @@ class UellowProductFull extends UellowProductCard {
             allowOutOfStockOrder: allowOutOfStockOrder,
             hasVideo: hasVideo, rank: rank, priceTrend: priceTrend,
             cartAdds: cartAdds, promo: promo,
-            soldCount: soldCount, viewCount: viewCount);
+            soldCount: soldCount, viewCount: viewCount, pickup: pickup);
 
   factory UellowProductFull.fromJson(Map<String, dynamic> j) => UellowProductFull(
         id: (j['id'] ?? 0) as int,
@@ -621,6 +698,10 @@ class UellowProductFull extends UellowProductCard {
         specifications: ((j['specifications'] as List?) ?? const [])
             .map((e) => (e as Map).cast<String, dynamic>())
             .toList(),
+        pickup: (j['pickup'] is Map)
+            ? UellowProductPickup.fromJson(
+                Map<String, dynamic>.from(j['pickup'] as Map))
+            : null,
       );
 }
 
@@ -1037,6 +1118,8 @@ class UellowOrderDetail extends UellowOrderSummary {
   /// v2.2.188 — waiting-list hold {reason,title{en,ar},message{en,ar},note{en,ar}}.
   final bool onHold;
   final Map<String, dynamic>? hold;
+  /// استلام من المعرض (BOPIS) — null للطلبات العادية (التوصيل).
+  final UellowOrderPickup? pickup;
 
   UellowOrderDetail({
     required super.id, required super.name, required super.state,
@@ -1051,6 +1134,7 @@ class UellowOrderDetail extends UellowOrderSummary {
     this.isPaid = false, this.dropship,
     this.scheduled, this.shipment,
     this.onHold = false, this.hold,
+    this.pickup,
   });
 
   factory UellowOrderDetail.fromJson(Map<String, dynamic> j) => UellowOrderDetail(
@@ -1098,6 +1182,10 @@ class UellowOrderDetail extends UellowOrderSummary {
         onHold: j['on_hold'] == true,
         hold: (j['hold'] is Map)
             ? Map<String, dynamic>.from(j['hold'] as Map)
+            : null,
+        pickup: (j['pickup'] is Map)
+            ? UellowOrderPickup.fromJson(
+                Map<String, dynamic>.from(j['pickup'] as Map))
             : null,
       );
 }

@@ -726,14 +726,28 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
     showDialog(context: context, builder: (c) => Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
-          child: Image.network(l['image']?.toString() ?? '',
-              height: 180, width: double.infinity, fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Container(height: 180,
-                  color: UellowColors.border,
-                  child: const Icon(Icons.image_not_supported_rounded,
-                      size: 40, color: UellowColors.muted))),
+        GestureDetector(
+          onTap: () => _showZoomImage(context,
+              (l['image_large'] ?? l['image'] ?? '').toString()),
+          child: ClipRRect(
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(18)),
+            child: Stack(children: [
+              Image.network(
+                  (l['image_large'] ?? l['image'] ?? '').toString(),
+                  height: 220, width: double.infinity, fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(height: 220,
+                      color: UellowColors.border,
+                      child: const Icon(Icons.image_not_supported_rounded,
+                          size: 40, color: UellowColors.muted))),
+              Positioned(right: 8, top: 8, child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: const BoxDecoration(color: Color(0x66000000),
+                    shape: BoxShape.circle),
+                child: const Icon(Icons.zoom_out_map_rounded,
+                    size: 16, color: Colors.white))),
+            ]),
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -775,6 +789,32 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
         ),
       ]),
     ));
+  }
+
+  void _showZoomImage(BuildContext context, String url) {
+    if (url.isEmpty) return;
+    showDialog(context: context, barrierColor: const Color(0xE6000000),
+      builder: (c) => GestureDetector(
+        onTap: () => Navigator.pop(c),
+        child: Stack(children: [
+          InteractiveViewer(
+            minScale: 1, maxScale: 5,
+            child: Center(child: Image.network(url,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Icon(
+                    Icons.image_not_supported_rounded,
+                    size: 60, color: Colors.white54))),
+          ),
+          Positioned(
+            top: MediaQuery.of(c).padding.top + 8, right: 12,
+            child: IconButton(
+              icon: const Icon(Icons.close_rounded, color: Colors.white,
+                  size: 28),
+              onPressed: () => Navigator.pop(c)),
+          ),
+        ]),
+      ),
+    );
   }
 
   Widget _dlgRow(String k, String v, {bool bold = false, Color? color}) =>
@@ -1056,6 +1096,14 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
           const Color(0xFF64748B),
           () => _run(() => AdminApi.instance.orderUnlock(id),
               ar ? 'تم فتح القفل' : 'Order unlocked')));
+    }
+    if (flag('draft', false)) {
+      btns.add(_actBtn(ar ? '📝 إرجاع كمسودة' : '📝 Revert to draft',
+          const Color(0xFF9333EA), () => _confirmRevertDraft(id, ar)));
+    }
+    if (!isCancelled) {
+      btns.add(_actBtn(ar ? '📅 موعد التوصيل' : '📅 Delivery date',
+          const Color(0xFF0EA5E9), () => _openSetDeliveryDate(d, id, ar)));
     }
     if (!isCancelled) {
       btns.add(_actBtn(ar ? '🔔 إشعار مخصّص للعميل' : '🔔 Custom notification',
@@ -1607,7 +1655,8 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   Future<void> _openEditItems(Map<String, dynamic> d, int id, bool ar) async {
     final lines = ((d['lines'] as List?) ?? const [])
         .map((e) => (e as Map).cast<String, dynamic>()).toList();
-    if (lines.isEmpty) return;
+    final state = (d['state'] ?? '').toString();
+    final editable = state == 'draft' || state == 'sent';
     await showModalBottomSheet(context: context, isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius:
@@ -1619,6 +1668,23 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
             crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(ar ? '✏️ تعديل الأصناف' : '✏️ Edit items', style: UT.h3),
           const SizedBox(height: 10),
+          if (editable) Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: SizedBox(width: double.infinity,
+                child: OutlinedButton.icon(
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: Text(ar ? '➕ إضافة منتج' : '➕ Add product'),
+              onPressed: () { Navigator.pop(c); _openAddProduct(id, ar); },
+            )),
+          ),
+          if (!editable) Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(ar
+                ? 'لإضافة منتجات، أرجِع الطلب كمسودة أولاً.'
+                : 'To add products, revert the order to draft first.',
+                style: const TextStyle(fontSize: 11,
+                    color: UellowColors.muted)),
+          ),
           for (final l in lines) Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
             child: Row(children: [
@@ -1671,6 +1737,148 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
       _run(() => AdminApi.instance.orderEditLine(id, {
             'line_id': l['id'], 'qty': q,
           }), ar ? 'تم تحديث الكمية' : 'Quantity updated');
+    }
+  }
+
+  // ── #6: revert to draft (then add products via Edit items) ──────────
+  Future<void> _confirmRevertDraft(int id, bool ar) async {
+    final go = await showDialog<bool>(context: context, builder: (c) =>
+        AlertDialog(
+          title: Text(ar ? 'إرجاع كمسودة؟' : 'Revert to draft?'),
+          content: Text(ar
+              ? 'سيُعاد الطلب إلى مسودة لتعديل/إضافة المنتجات. لن يُشعَر العميل.'
+              : 'The order returns to draft so you can add/edit products. '
+                'The customer is not notified.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false),
+                child: Text(ar ? 'إلغاء' : 'Cancel')),
+            TextButton(onPressed: () => Navigator.pop(c, true),
+                child: Text(ar ? 'إرجاع' : 'Revert')),
+          ],
+        ));
+    if (go == true) {
+      _run(() => AdminApi.instance.orderSetDraft(id),
+          ar ? 'تم الإرجاع كمسودة' : 'Reverted to draft');
+    }
+  }
+
+  // ── #6: add a sellable product to a draft/sent order ────────────────
+  Future<void> _openAddProduct(int id, bool ar) async {
+    final searchC = TextEditingController();
+    List<Map<String, dynamic>> results = [];
+    bool loading = false;
+    await showModalBottomSheet(context: context, isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius:
+          BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (c) => StatefulBuilder(builder: (c, setSheet) {
+        Future<void> doSearch() async {
+          setSheet(() => loading = true);
+          try {
+            results = await AdminApi.instance
+                .orderProducts(q: searchC.text.trim());
+          } catch (_) { results = []; }
+          if (c.mounted) setSheet(() => loading = false);
+        }
+        return Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16,
+              16 + MediaQuery.of(c).viewInsets.bottom),
+          child: Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(ar ? '➕ إضافة منتج' : '➕ Add product', style: UT.h3),
+            const SizedBox(height: 10),
+            TextField(controller: searchC, autofocus: true,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => doSearch(),
+                decoration: InputDecoration(
+                    hintText:
+                        ar ? 'ابحث بالاسم / الكود' : 'Search name / code',
+                    suffixIcon: IconButton(
+                        icon: const Icon(Icons.search_rounded),
+                        onPressed: doSearch),
+                    border: const OutlineInputBorder())),
+            const SizedBox(height: 10),
+            if (loading) const Padding(padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator())),
+            Flexible(child: ListView(shrinkWrap: true, children: [
+              for (final p in results) ListTile(
+                dense: true,
+                leading: ClipRRect(borderRadius: BorderRadius.circular(6),
+                    child: Image.network((p['image'] ?? '').toString(),
+                        width: 38, height: 38, fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(width: 38,
+                            height: 38, color: UellowColors.border,
+                            child: const Icon(Icons.image_rounded,
+                                size: 16, color: UellowColors.muted)))),
+                title: Text((p['name'] ?? '').toString(),
+                    maxLines: 2, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12,
+                        fontWeight: FontWeight.w700)),
+                subtitle: Text(
+                    '${p['price'] ?? 0} · ${ar ? 'مخزون' : 'stock'} '
+                    '${p['qty_available'] ?? 0}',
+                    style: const TextStyle(fontSize: 10.5)),
+                trailing: const Icon(Icons.add_circle, size: 22,
+                    color: Color(0xFF15803D)),
+                onTap: () {
+                  Navigator.pop(c);
+                  _run(() => AdminApi.instance.orderUpdateLines(id, {
+                        'lines': [{'product_id': p['id'], 'qty': 1}],
+                      }), ar ? 'تمت إضافة المنتج' : 'Product added');
+                },
+              ),
+            ])),
+          ]),
+        );
+      }),
+    );
+  }
+
+  // ── #7: admin sets/confirms the customer-facing delivery date ───────
+  Future<void> _openSetDeliveryDate(
+      Map<String, dynamic> d, int id, bool ar) async {
+    final sched = (d['schedule'] as Map?) ?? const {};
+    DateTime init = DateTime.now().add(const Duration(days: 1));
+    final cur = (sched['date'] ?? '').toString();
+    if (cur.isNotEmpty) {
+      init = DateTime.tryParse(cur) ?? init;
+    }
+    final picked = await showDatePicker(context: context,
+        initialDate: init,
+        firstDate: DateTime.now().subtract(const Duration(days: 1)),
+        lastDate: DateTime.now().add(const Duration(days: 120)));
+    if (picked == null) return;
+    final ds = '${picked.year.toString().padLeft(4, '0')}-'
+        '${picked.month.toString().padLeft(2, '0')}-'
+        '${picked.day.toString().padLeft(2, '0')}';
+    bool notify = true;
+    if (!mounted) return;
+    final go = await showDialog<bool>(context: context, builder: (c) =>
+        StatefulBuilder(builder: (c, setD) => AlertDialog(
+          title: Text(ar ? 'تأكيد موعد التوصيل' : 'Confirm delivery date'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(ds, style: const TextStyle(fontSize: 16,
+                fontWeight: FontWeight.w900)),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: notify,
+              onChanged: (v) => setD(() => notify = v ?? true),
+              title: Text(
+                  ar ? 'إشعار العميل بالموعد' : 'Notify the customer',
+                  style: const TextStyle(fontSize: 12.5)),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false),
+                child: Text(ar ? 'إلغاء' : 'Cancel')),
+            TextButton(onPressed: () => Navigator.pop(c, true),
+                child: Text(ar ? 'تأكيد' : 'Confirm')),
+          ],
+        )));
+    if (go == true) {
+      _run(() => AdminApi.instance.orderSetDeliveryDate(id, {
+            'date': ds, 'notify': notify ? 1 : 0,
+          }), ar ? 'تم تحديد موعد التوصيل' : 'Delivery date set');
     }
   }
 }

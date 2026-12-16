@@ -25,6 +25,8 @@ import 'admin_products_screen.dart';
 import 'admin_purchase_screen.dart';
 import 'admin_notifications_screen.dart';
 import 'admin_gift_screen.dart';
+import 'admin_vendors_screen.dart';
+import 'admin_customers_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -102,6 +104,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           SliverToBoxAdapter(child: _LiveCard(
               live: (d['live'] as Map?)?.cast<String, dynamic>() ?? const {},
               ar: ar)),
+          SliverToBoxAdapter(child: _ReceivablesBanner(ar: ar)),
           SliverToBoxAdapter(child: _SectionTitle(
               icon: Icons.grid_view_rounded,
               title: ar ? 'الإدارة' : 'Management')),
@@ -156,6 +159,97 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               pos: (d['pos'] as Map?)?.cast<String, dynamic>(), ar: ar)),
           const SliverToBoxAdapter(child: SizedBox(height: 30)),
         ]),
+      ),
+    );
+  }
+}
+
+// ─── #9 receivables banner (owed to vendors) ─────────────
+class _ReceivablesBanner extends StatefulWidget {
+  final bool ar;
+  const _ReceivablesBanner({required this.ar});
+  @override
+  State<_ReceivablesBanner> createState() => _ReceivablesBannerState();
+}
+
+class _ReceivablesBannerState extends State<_ReceivablesBanner> {
+  Map<String, dynamic>? _s;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final s = await AdminApi.instance.vendorsSummary();
+      if (mounted) setState(() => _s = s);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _s;
+    if (s == null) return const SizedBox.shrink();
+    final due = (s['total_due_raw'] as num?) ?? 0;
+    if (due <= 0) return const SizedBox.shrink();
+    final ar = widget.ar;
+    final money = (s['total_due'] as Map?);
+    final amt = (money?['amount'] as num?) ?? due;
+    final dig = (money?['digits'] as num?)?.toInt() ?? 3;
+    final sym = money?['symbol']?.toString() ?? '';
+    final debtors = (s['debtor_count'] as num?)?.toInt() ?? 0;
+    final bills = (s['open_bills'] as num?)?.toInt() ?? 0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => const AdminVendorsScreen())),
+        child: Container(
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            gradient: const LinearGradient(
+                begin: Alignment.topLeft, end: Alignment.bottomRight,
+                colors: [Color(0xFFB91C1C), Color(0xFFE25822)]),
+            boxShadow: const [BoxShadow(
+                color: Color(0x33B91C1C), blurRadius: 16,
+                offset: Offset(0, 6))],
+          ),
+          child: Row(children: [
+            Container(
+                width: 46, height: 46, alignment: Alignment.center,
+                decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(13)),
+                child: const Icon(Icons.account_balance_wallet_rounded,
+                    color: Colors.white, size: 24)),
+            const SizedBox(width: 13),
+            Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(ar ? 'إجمالي المديونيات للموردين'
+                      : 'Total owed to vendors',
+                  style: const TextStyle(
+                      color: Colors.white, fontSize: 11.5,
+                      fontWeight: FontWeight.w700)),
+              const SizedBox(height: 3),
+              Text('${amt.toStringAsFixed(dig)} $sym',
+                  style: const TextStyle(
+                      color: Colors.white, fontSize: 21,
+                      fontWeight: FontWeight.w900)),
+              const SizedBox(height: 2),
+              Text(ar
+                      ? '$debtors مورّد · $bills فاتورة مفتوحة'
+                      : '$debtors vendors · $bills open bills',
+                  style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.85), fontSize: 10.5,
+                      fontWeight: FontWeight.w600)),
+            ])),
+            const Icon(Icons.chevron_left_rounded,
+                color: Colors.white, size: 26),
+          ]),
+        ),
       ),
     );
   }
@@ -440,81 +534,122 @@ class _ManagementGridState extends State<_ManagementGrid> {
   }
   @override
   Widget build(BuildContext context) {
-    final items = <(IconData, String, String, Color, VoidCallback)>[
-      (Icons.receipt_long_rounded, ar ? 'الطلبات' : 'Orders',
-          ar ? 'كل الطلبات والحالات' : 'All orders & statuses',
-          const Color(0xFF2563EB),
-          () => Navigator.push(context, MaterialPageRoute(
-              builder: (_) => const AdminOrdersScreen()))),
-      (Icons.merge_type_rounded, ar ? 'طلبات الربط' : 'Merge requests',
-          ar ? 'عملاء سابقون للربط' : 'Returning customers',
-          const Color(0xFFF26A2E),
-          () => Navigator.push(context, MaterialPageRoute(
-              builder: (_) => const AdminMergeScreen()))),
-      (Icons.point_of_sale_rounded, ar ? 'سجل البوس' : 'POS Log',
-          ar ? 'الجلسات والمبيعات' : 'Sessions & sales',
-          const Color(0xFF7C3AED),
-          () => Navigator.push(context, MaterialPageRoute(
-              builder: (_) => const AdminPosScreen()))),
-      (Icons.inventory_2_rounded, ar ? 'المنتجات' : 'Products',
-          ar ? 'الأسعار والمخزون' : 'Prices & stock',
-          const Color(0xFF059669),
-          () => Navigator.push(context, MaterialPageRoute(
-              builder: (_) => const AdminProductsScreen()))),
-      (Icons.shopping_cart_checkout_rounded, ar ? 'المشتريات' : 'Purchases',
-          ar ? 'أوامر الشراء والموردين' : 'POs & vendors',
-          const Color(0xFFB45309),
-          () => Navigator.push(context, MaterialPageRoute(
-              builder: (_) => const AdminPurchaseScreen()))),
-      (Icons.support_agent_rounded, ar ? 'الدعم' : 'Helpdesk',
-          ar ? 'تذاكر العملاء والردود' : 'Tickets & replies',
-          const Color(0xFFE11D48),
-          () => Navigator.push(context, MaterialPageRoute(
-              builder: (_) => const AdminHelpdeskScreen()))),
-      (Icons.headset_mic_rounded, ar ? 'خدمة العملاء' : 'Customer Service',
-          ar ? 'ردود مباشرة + بينا' : 'Live replies + Beena',
-          const Color(0xFF2F7D72),
-          () => Navigator.push(context, MaterialPageRoute(
-              builder: (_) => const AdminCustomerServiceScreen()))),
-      (Icons.directions_walk_rounded, ar ? 'نشاط العملاء' : 'Activity',
-          ar ? 'ماذا يفعل العميل لحظيًا' : 'What customers do',
-          const Color(0xFF0EA5E9),
-          () => Navigator.push(context, MaterialPageRoute(
-              builder: (_) => const AdminActivityScreen()))),
-      (Icons.insights_rounded, ar ? 'تحليلات التطبيق' : 'App analytics',
-          ar ? 'التثبيت والنشاط والقمع' : 'Installs · active · funnel',
-          const Color(0xFF0D9488),
-          () => Navigator.push(context, MaterialPageRoute(
-              builder: (_) => const AdminAppAnalyticsScreen()))),
-      (Icons.local_offer_rounded, ar ? 'العروض والحملات' : 'Offers',
-          ar ? 'تشغيل/إيقاف وجدولة الحملات' : 'Toggle & schedule campaigns',
-          const Color(0xFFE8820A),
-          () => Navigator.push(context, MaterialPageRoute(
-              builder: (_) => const AdminCampaignsScreen()))),
-      (Icons.campaign_rounded, ar ? 'الإشعارات' : 'Notifications',
-          ar ? 'إرسال Push + إحصائيات' : 'Send push + stats',
-          const Color(0xFFC2410C),
-          () => Navigator.push(context, MaterialPageRoute(
-              builder: (_) => const AdminNotificationsScreen()))),
-      (Icons.card_giftcard_rounded, ar ? 'خدمة الهدايا' : 'Gift Service',
-          ar ? 'الهدية المجانية والإعدادات' : 'Free gift & settings',
-          const Color(0xFFCA8A04),
-          () => Navigator.push(context, MaterialPageRoute(
-              builder: (_) => const AdminGiftScreen()))),
+    // أقسام ملوّنة (مطابقة لموكاب «مقسّمة بألوان»):
+    // العمليات (برتقالي) · العملاء (تركواز) · النمو (بنفسجي)
+    final sections =
+        <(String, String, Color, List<(IconData, String, String, VoidCallback)>)>[
+      (
+        'العمليات', 'Operations', const Color(0xFFE08A00),
+        [
+          (Icons.receipt_long_rounded, ar ? 'الطلبات' : 'Orders',
+              ar ? 'كل الطلبات والحالات' : 'All orders & statuses',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminOrdersScreen()))),
+          (Icons.point_of_sale_rounded, ar ? 'سجل البوس' : 'POS Log',
+              ar ? 'الجلسات والمبيعات' : 'Sessions & sales',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminPosScreen()))),
+          (Icons.inventory_2_rounded, ar ? 'المنتجات' : 'Products',
+              ar ? 'الأسعار والمخزون' : 'Prices & stock',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminProductsScreen()))),
+          (Icons.shopping_cart_checkout_rounded, ar ? 'المشتريات' : 'Purchases',
+              ar ? 'أوامر الشراء والموردين' : 'POs & vendors',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminPurchaseScreen()))),
+          (Icons.account_balance_rounded, ar ? 'التجار' : 'Vendors',
+              ar ? 'المدفوعات والمديونيات' : 'Payments · dues · bills',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminVendorsScreen()))),
+        ],
+      ),
+      (
+        'العملاء', 'Customers', const Color(0xFF1F9C8C),
+        [
+          (Icons.people_alt_rounded, ar ? 'العملاء' : 'Customers',
+              ar ? 'البحث والمشتريات والنقاط' : 'Search · orders · credit',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminCustomersScreen()))),
+          (Icons.merge_type_rounded, ar ? 'طلبات الربط' : 'Merge requests',
+              ar ? 'عملاء سابقون للربط' : 'Returning customers',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminMergeScreen()))),
+          (Icons.support_agent_rounded, ar ? 'الدعم' : 'Helpdesk',
+              ar ? 'تذاكر العملاء والردود' : 'Tickets & replies',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminHelpdeskScreen()))),
+          (Icons.headset_mic_rounded, ar ? 'خدمة العملاء' : 'Customer Service',
+              ar ? 'ردود مباشرة + بينا' : 'Live replies + Beena',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminCustomerServiceScreen()))),
+          (Icons.directions_walk_rounded, ar ? 'نشاط العملاء' : 'Activity',
+              ar ? 'ماذا يفعل العميل لحظيًا' : 'What customers do',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminActivityScreen()))),
+        ],
+      ),
+      (
+        'النمو', 'Growth', const Color(0xFF5B5BD6),
+        [
+          (Icons.local_offer_rounded, ar ? 'العروض والحملات' : 'Offers',
+              ar ? 'تشغيل/إيقاف وجدولة الحملات' : 'Toggle & schedule',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminCampaignsScreen()))),
+          (Icons.campaign_rounded, ar ? 'الإشعارات' : 'Notifications',
+              ar ? 'إرسال Push + إحصائيات' : 'Send push + stats',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminNotificationsScreen()))),
+          (Icons.insights_rounded, ar ? 'تحليلات التطبيق' : 'App analytics',
+              ar ? 'التثبيت والنشاط والقمع' : 'Installs · active · funnel',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminAppAnalyticsScreen()))),
+          (Icons.card_giftcard_rounded, ar ? 'خدمة الهدايا' : 'Gift Service',
+              ar ? 'الهدية المجانية والإعدادات' : 'Free gift & settings',
+              () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminGiftScreen()))),
+        ],
+      ),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-      child: GridView.count(
-        crossAxisCount: 2, shrinkWrap: true,
-        clipBehavior: Clip.none,
-        physics: const NeverScrollableScrollPhysics(),
-        crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.55,
-        children: [for (final it in items) _tile(it)],
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final sec in sections) ...[
+            _sectionLabel(sec.$1, sec.$2, sec.$3),
+            GridView.count(
+              crossAxisCount: 2, shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 1.55,
+              children: [for (final it in sec.$4) _accentTile(it, sec.$3)],
+            ),
+          ],
+        ],
       ),
     );
   }
 
-  Widget _tile((IconData, String, String, Color, VoidCallback) it) {
+  // عنوان القسم: نقطة ملوّنة + اسم بلون القسم + خط فاصل خفيف
+  Widget _sectionLabel(String arTitle, String enTitle, Color accent) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 16, 2, 9),
+      child: Row(children: [
+        Container(width: 7, height: 7,
+            decoration: BoxDecoration(color: accent, shape: BoxShape.circle)),
+        const SizedBox(width: 8),
+        Text(ar ? arTitle : enTitle,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
+                letterSpacing: .2, color: accent)),
+        const SizedBox(width: 10),
+        Expanded(child: Container(height: 1,
+            color: accent.withValues(alpha: .18))),
+      ]),
+    );
+  }
+
+  // كرت بشريط لوني جانبي + شريحة أيقونة ملوّنة + شارة عدد (إن وُجدت)
+  Widget _accentTile(
+      (IconData, String, String, VoidCallback) it, Color accent) {
     int badge = 0;
     if (it.$1 == Icons.receipt_long_rounded) {
       badge = (_badges['orders'] ?? 0) as int;
@@ -524,49 +659,68 @@ class _ManagementGridState extends State<_ManagementGrid> {
       badge = (_badges['cs'] ?? 0) as int;
     }
     return InkWell(
-        onTap: it.$5,
-        borderRadius: BorderRadius.circular(16),
-        child: Stack(clipBehavior: Clip.none, children: [
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: const [BoxShadow(color: Color(0x14000000),
-                blurRadius: 10, offset: Offset(0, 4))],
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Container(width: 40, height: 40,
-              decoration: BoxDecoration(
-                color: it.$4.withValues(alpha: .12),
-                borderRadius: BorderRadius.circular(12)),
-              child: Icon(it.$1, color: it.$4, size: 21)),
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(it.$2, style: const TextStyle(fontSize: 13.5,
-                  fontWeight: FontWeight.w900,
-                  color: UellowColors.darkBrown)),
-              const SizedBox(height: 1),
-              Text(it.$3, style: const TextStyle(fontSize: 10.5,
-                  color: UellowColors.muted, fontWeight: FontWeight.w600)),
-            ]),
-          ]),
+      onTap: it.$4,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFEDEEF2)),
+          boxShadow: const [BoxShadow(color: Color(0x0F000000),
+              blurRadius: 14, offset: Offset(0, 5))],
         ),
-        if (badge > 0) Positioned(
-          right: -3, top: -3,
-          child: Container(
-            constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-            decoration: BoxDecoration(color: const Color(0xFFE11D48),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: Colors.white, width: 1.5)),
-            child: Text(badge > 99 ? '99+' : '$badge',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white, fontSize: 10,
-                    fontWeight: FontWeight.w900)),
+        child: Stack(children: [
+          // الشريط اللوني الجانبي (ناحية بداية السطر حسب اتجاه اللغة)
+          PositionedDirectional(start: 0, top: 14, bottom: 14,
+            child: Container(width: 3,
+              decoration: BoxDecoration(color: accent,
+                  borderRadius: BorderRadius.circular(3)))),
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Container(width: 34, height: 34,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: .12),
+                      borderRadius: BorderRadius.circular(10)),
+                    child: Icon(it.$1, size: 19, color: accent)),
+                  const Spacer(),
+                  if (badge > 0)
+                    Container(
+                      constraints:
+                          const BoxConstraints(minWidth: 20, minHeight: 20),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 1),
+                      decoration: BoxDecoration(
+                          color: const Color(0xFFE11D48),
+                          borderRadius: BorderRadius.circular(999)),
+                      child: Text(badge > 99 ? '99+' : '$badge',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white,
+                              fontSize: 10.5, fontWeight: FontWeight.w900))),
+                ]),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(it.$2, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: UellowColors.darkBrown, height: 1.15)),
+                    const SizedBox(height: 3),
+                    Text(it.$3, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11,
+                            color: UellowColors.muted, height: 1.25)),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
         ]),
+      ),
     );
   }
 }

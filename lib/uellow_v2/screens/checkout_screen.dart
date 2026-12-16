@@ -329,11 +329,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
     setState(() => _placing = true);
+    // كود طريقة الدفع المختارة — نحتاجه لحالة "الدفع عند الاستلام".
+    final payCode = _paymentCodeOf(d, _selectedPaymentId);
     try {
       final result = await UellowApi.instance.orders.checkoutConfirm(
         deliveryAddressId: _selectedAddressId,
         carrierId: _selectedCarrierId ?? 0,
-        paymentMethod: _paymentCodeOf(d, _selectedPaymentId),
+        paymentMethod: payCode,
         guest: _guestMode,
         lineIds: widget.lineIds,
       );
@@ -433,6 +435,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           }
         }
       }
+      // هل هذا طلب استلام من المعرض؟ (طريقة الشحن is_pickup أو الدفع عند الاستلام)
+      bool isPickupOrder = payCode == 'pay_at_pickup';
+      String pickupShowroom = '';
+      for (final m in d.shippingMethods) {
+        if (m['id'] == _selectedCarrierId) {
+          if (m['is_pickup'] == true) isPickupOrder = true;
+          pickupShowroom = ((m['location'] as Map?)?['name'] ?? '').toString();
+          break;
+        }
+      }
+      // ── الدفع بالبطاقة عند الاستلام ────────────────────────────────
+      // عند اختيار "pay_at_pickup" لا توجد بوابة دفع؛ نعرض تعليمات
+      // الاستلام ثم ننتقل مباشرة لشاشة نجاح الطلب (بلا webview).
+      if (payCode == 'pay_at_pickup') {
+        await _showPayAtPickupDialog(pickupShowroom);
+        if (!mounted) return;
+      }
       // TikTok: Purchase — both COD and gateway-paid paths converge here.
       final ttTot = (d.summary?['cart']?['totals']?['total'] as Map?);
       TikTokTracker.instance.purchase(
@@ -457,6 +476,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           guestShipping: gShip,
           guestShippingPrice: gShipPrice,
           guestPayment: gPay,
+          isPickup: isPickupOrder,
         ));
     } on UellowApiException catch (e) {
       if (!mounted) return;
@@ -474,6 +494,85 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final pm = d.paymentMethods.firstWhere(
       (m) => m['id'] == id, orElse: () => const {});
     return (pm['code'] as String?) ?? 'card';
+  }
+
+  /// نافذة تعليمات "الدفع بالبطاقة عند الاستلام" — تظهر بعد تأكيد الطلب
+  /// مباشرة وقبل الانتقال لشاشة النجاح (لا توجد بوابة دفع).
+  Future<void> _showPayAtPickupDialog(String showroom) async {
+    final ar = UellowApi.instance.lang == 'ar';
+    final steps = ar
+        ? [
+            'سنجهّز طلبك ونُعلمك عند جاهزيته للاستلام.',
+            'توجّه إلى المعرض واعرض بطاقة الاستلام عند الكاونتر.',
+            'ادفع بالبطاقة عند الاستلام واستلم طلبك فورًا.',
+          ]
+        : [
+            "We'll prepare your order and notify you when it's ready.",
+            'Visit the showroom and show your pickup pass at the counter.',
+            'Pay by card at pickup and collect your order right away.',
+          ];
+    await showDialog(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(children: [
+          const Icon(Icons.storefront_outlined, color: Color(0xFF2E7D32)),
+          const SizedBox(width: 8),
+          Expanded(child: Text(
+              ar ? 'الدفع بالبطاقة عند الاستلام' : 'Pay by card at pickup',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
+                  color: UellowColors.darkBrown))),
+        ]),
+        content: Column(mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (int i = 0; i < steps.length; i++) Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                width: 22, height: 22,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                    color: Color(0xFFE7F7ED), shape: BoxShape.circle),
+                child: Text('${i + 1}', style: const TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.w900,
+                    color: Color(0xFF1B5E20))),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Text(steps[i],
+                  style: const TextStyle(fontSize: 13, height: 1.35,
+                      color: UellowColors.ink))),
+            ]),
+          ),
+          if (showroom.isNotEmpty) Container(
+            margin: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF4F6F4),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(children: [
+              const Icon(Icons.place_outlined, size: 15,
+                  color: Color(0xFF2E7D32)),
+              const SizedBox(width: 6),
+              Expanded(child: Text(showroom,
+                  style: const TextStyle(fontSize: 12.5,
+                      fontWeight: FontWeight.w800, color: UellowColors.ink))),
+            ]),
+          ),
+        ]),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dctx),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF2E7D32),
+              foregroundColor: Colors.white,
+            ),
+            child: Text(ar ? 'تمام، فهمت' : 'Got it',
+                style: const TextStyle(fontWeight: FontWeight.w900)),
+          ),
+        ],
+      ),
+    );
   }
 
   // v2.1.77 — does the currently selected carrier's company accept cash?
@@ -1147,6 +1246,10 @@ class _ShippingMethodList extends StatelessWidget {
       final unavailable = m['available_now'] == false;
       final availNote = ((m['availability_note'] as Map?)?[lang]
           ?? (m['availability_note'] as Map?)?['en'] ?? '').toString();
+      // الاستلام من المعرض (BOPIS): أيقونة متجر + سطر موقع المعرض بدل الشاحنة.
+      final isPickup = m['is_pickup'] == true;
+      final pickupLocName =
+          ((m['location'] as Map?)?['name'] ?? '').toString();
       return GestureDetector(
         // v2.1.98 — an after-hours method can't be selected (confirming
         // it would fail); a small toast explains instead.
@@ -1181,7 +1284,11 @@ class _ShippingMethodList extends StatelessWidget {
                 color: on ? UellowColors.successBg : UellowColors.border,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(Icons.local_shipping_outlined, size: 18,
+              child: Icon(
+                  isPickup
+                      ? Icons.storefront_outlined
+                      : Icons.local_shipping_outlined,
+                  size: 18,
                   color: on ? UellowColors.darkBrown : UellowColors.muted),
             ),
             const SizedBox(width: 12),
@@ -1193,6 +1300,25 @@ class _ShippingMethodList extends StatelessWidget {
                   style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w800,
                       color: UellowColors.ink)),
+              // سطر موقع المعرض أسفل اسم طريقة الاستلام.
+              if (isPickup) Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.place_outlined, size: 11,
+                      color: UellowColors.muted),
+                  const SizedBox(width: 3),
+                  Flexible(child: Text(
+                      pickupLocName.isNotEmpty
+                          ? pickupLocName
+                          : (lang == 'ar'
+                              ? 'استلام من معرض يلو'
+                              : 'Collect from Uellow showroom'),
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 10.5,
+                          color: UellowColors.muted,
+                          fontWeight: FontWeight.w600))),
+                ]),
+              ),
               if (unavailable && availNote.isNotEmpty) Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(availNote, maxLines: 1,
@@ -1301,6 +1427,7 @@ class _PaymentMethodGrid extends StatelessWidget {
       case 'stc_pay':      return Icons.smartphone_outlined;
       case 'apple_pay':    return Icons.phone_iphone_outlined;
       case 'cod':          return Icons.local_shipping_outlined;
+      case 'pay_at_pickup':return Icons.storefront_outlined;
       case 'tabby':        return Icons.event_note;
       case 'tamara':       return Icons.calendar_month;
       case 'taly':         return Icons.access_time;
@@ -1325,6 +1452,7 @@ class _PaymentMethodGrid extends StatelessWidget {
       case 'benefit':      return const Color(0xFF0066B3);  // Bahrain blue
       case 'taly':         return const Color(0xFFEDA300);  // Taly yellow
       case 'cod':          return UellowColors.successDk;
+      case 'pay_at_pickup':return const Color(0xFF2E7D32);  // أخضر الاستلام
       default:             return UellowColors.darkBrown;
     }
   }
@@ -1338,6 +1466,13 @@ class _PaymentMethodGrid extends StatelessWidget {
           SizedBox(width: 4),
           Text('Cash', style: TextStyle(fontWeight: FontWeight.w900,
               color: UellowColors.successDk, fontSize: 13)),
+        ]);
+      case 'pay_at_pickup':
+        // الدفع بالبطاقة عند الاستلام من المعرض — علامة متجر + بطاقة.
+        return Row(mainAxisSize: MainAxisSize.min, children: const [
+          Icon(Icons.storefront_rounded, size: 19, color: Color(0xFF2E7D32)),
+          SizedBox(width: 4),
+          Icon(Icons.credit_card, size: 17, color: Color(0xFF2E7D32)),
         ]);
       case 'knet':
         // v2.1.16 — the real KNET logo (bundled asset).

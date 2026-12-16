@@ -13,6 +13,7 @@ import '../screens/account_screen.dart';
 import '../screens/category_screen.dart';
 import '../screens/collection_screen.dart';
 import 'package:uellow/api/uellow_api.dart';
+import 'package:uellow/api/uellow_models.dart';
 import '../screens/settings_screen.dart';
 import '../screens/profile_screen.dart';
 import '../screens/addresses_screen.dart';
@@ -25,6 +26,7 @@ import '../screens/barcode_scan_screen.dart';
 import '../screens/search_screen.dart';
 import '../screens/auth_screen.dart';
 import '../screens/order_screen.dart';
+import '../screens/pickup_pass_screen.dart';
 import '../screens/wishlist_screen.dart';
 import '../screens/notifications_screen.dart';
 import '../screens/affiliate_screen.dart';
@@ -77,6 +79,7 @@ class Routes {
   static const cart          = '/cart';
   static const checkout      = '/checkout';
   static const order         = '/order';          // arg: orderId
+  static const pickupPass    = '/pickup-pass';    // المعامل: تفاصيل الطلب UellowOrderDetail (استلام من المعرض)
   static const account       = '/account';
   static const loyalty       = '/loyalty';
   static const warranties    = '/warranties';
@@ -186,6 +189,15 @@ class UellowRouter {
         return MaterialPageRoute(
           settings: settings,
           builder: (_) => OrderScreen(orderId: id),
+        );
+      case Routes.pickupPass:
+        // بطاقة الاستلام من المعرض — نمرّر تفاصيل الطلب كاملةً.
+        final a = settings.arguments;
+        final order = a is UellowOrderDetail ? a : null;
+        final argId = (a is Map) ? (a['id'] as int? ?? 0) : 0;
+        return MaterialPageRoute(
+          settings: settings,
+          builder: (_) => PickupPassScreen(order: order, orderId: argId),
         );
       case Routes.vendor:
         final id = (settings.arguments as Map?)?['id'] as int? ?? 0;

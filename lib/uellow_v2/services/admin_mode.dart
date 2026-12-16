@@ -607,6 +607,32 @@ class AdminApi {
           Map<String, dynamic> body) =>
       _post('/api/mobile/v2/admin/purchase/$id/update-lines', body);
 
+  /// Edit lines on a draft/sent SALE order (add / qty / price / discount
+  /// / remove). body = {lines:[{id?, product_id?, qty, price_unit?,
+  /// discount?}], remove:[ids]}. (#6)
+  Future<Map<String, dynamic>> orderUpdateLines(int id,
+          Map<String, dynamic> body) =>
+      _post('/api/mobile/v2/admin/order/$id/update-lines', body);
+
+  /// Revert a confirmed order to draft so products can be added (#6).
+  Future<Map<String, dynamic>> orderSetDraft(int id) =>
+      _post('/api/mobile/v2/admin/order/$id/draft');
+
+  /// Sellable product search for adding lines to a draft order (#6).
+  Future<List<Map<String, dynamic>>> orderProducts({String q = ''}) async {
+    final r = await UellowApi.instance.getRaw(
+        '/api/mobile/v2/admin/order/products',
+        query: {if (q.isNotEmpty) 'q': q}, auth: true);
+    final list = ((r['data'] as Map?)?['products'] as List?) ?? const [];
+    return list.map((e) => (e as Map).cast<String, dynamic>()).toList();
+  }
+
+  /// Set/confirm the customer-facing delivery date (#7). body =
+  /// {date:'YYYY-MM-DD', from?, to?, notify?}.
+  Future<Map<String, dynamic>> orderSetDeliveryDate(int id,
+          Map<String, dynamic> body) =>
+      _post('/api/mobile/v2/admin/order/$id/set-delivery-date', body);
+
   // ── Push Notifications (broadcast) ──────────────────────────────────
   /// Form options (categories/audiences/segments/actions), audience reach
   /// counts, and aggregate broadcast stats.
@@ -652,5 +678,50 @@ class AdminApi {
         query: {if (q.isNotEmpty) 'q': q}, auth: true);
     final list = ((r['data'] as Map?)?['items'] as List?) ?? const [];
     return list.map((e) => (e as Map).cast<String, dynamic>()).toList();
+  }
+
+  // ── #9 Vendors console (payables / bills / POs / pay a bill) ─────────
+  /// Home receivables tile: total owed to suppliers + debtor/open counts.
+  Future<Map<String, dynamic>> vendorsSummary() async {
+    final r = await UellowApi.instance
+        .getRaw('/api/mobile/v2/admin/vendors/summary', auth: true);
+    return ((r['data'] as Map?) ?? const {}).cast<String, dynamic>();
+  }
+
+  /// Vendor list (debtors first). Search by name / email / phone.
+  Future<Map<String, dynamic>> vendors({String q = ''}) async {
+    final r = await UellowApi.instance.getRaw('/api/mobile/v2/admin/vendors',
+        query: {if (q.isNotEmpty) 'q': q}, auth: true);
+    return ((r['data'] as Map?) ?? const {}).cast<String, dynamic>();
+  }
+
+  /// Vendor file: totals + bills + PO history + payments + journals.
+  Future<Map<String, dynamic>> vendorDetail(int id) async {
+    final r = await UellowApi.instance
+        .getRaw('/api/mobile/v2/admin/vendor/$id', auth: true);
+    return ((r['data'] as Map?) ?? const {}).cast<String, dynamic>();
+  }
+
+  /// Register a payment on a vendor bill (full residual by default).
+  Future<Map<String, dynamic>> vendorPayBill(int billId,
+          {double? amount, int? journalId}) =>
+      _post('/api/mobile/v2/admin/vendor/bill/$billId/pay', {
+        if (amount != null) 'amount': amount,
+        if (journalId != null) 'journal_id': journalId,
+      });
+
+  // ── #10 Customers console (search + full customer file) ─────────────
+  /// Search customers by name / email / phone (empty q = most recent).
+  Future<Map<String, dynamic>> customers({String q = ''}) async {
+    final r = await UellowApi.instance.getRaw('/api/mobile/v2/admin/customers',
+        query: {if (q.isNotEmpty) 'q': q}, auth: true);
+    return ((r['data'] as Map?) ?? const {}).cast<String, dynamic>();
+  }
+
+  /// Full customer file: stats + credit + points + orders + POS orders.
+  Future<Map<String, dynamic>> customerDetail(int id) async {
+    final r = await UellowApi.instance
+        .getRaw('/api/mobile/v2/admin/customer/$id', auth: true);
+    return ((r['data'] as Map?) ?? const {}).cast<String, dynamic>();
   }
 }
