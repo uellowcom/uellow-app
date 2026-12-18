@@ -348,7 +348,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final phone = phoneC.text.trim();
     if (name.isEmpty || phone.isEmpty) return;
     try {
-      final data = {'name': name, 'phone': phone};
+      // pickup=1 يُعفي الخادم من اشتراط الشارع/المدينة لطلب الاستلام.
+      final data = {'name': name, 'phone': phone, 'pickup': 1};
       UellowAddress saved;
       if (cur != null && cur['id'] != null) {
         saved =
@@ -368,6 +369,68 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             backgroundColor: UellowColors.danger));
       }
     }
+  }
+
+  // ديالوج تعليمات «الدفع بالبطاقة عند الاستلام» — النص قابل للتحرير من
+  // إعدادات أودو ويصل ضمن وسيلة الدفع؛ «موافق واعتمد» يُتمّ الطلب.
+  Future<bool?> _showCardOnDeliveryDialog(_CheckoutData d) async {
+    final ar = UellowApi.instance.lang == 'ar';
+    final lang = UellowApi.instance.lang;
+    Map? pm;
+    for (final m in d.paymentMethods) {
+      if (m['id'] == _selectedPaymentId) { pm = m as Map; break; }
+    }
+    String pick(dynamic v) {
+      if (v is Map) return (v[lang] ?? v['en'] ?? v['ar'] ?? '').toString();
+      return (v ?? '').toString();
+    }
+    final tt = pick(pm?['instructions_title']);
+    final bb = pick(pm?['instructions']);
+    final title = tt.isNotEmpty
+        ? tt
+        : (ar ? 'تعليمات الدفع بالبطاقة عند الاستلام' : 'Pay by card on delivery');
+    final body = bb.isNotEmpty
+        ? bb
+        : (ar
+            ? 'يتم الدفع عبر رابط دفع إلكتروني أو مباشرةً بأي وسيلة دفع إلكترونية '
+              'داخل التطبيق عند استلام الطلب. لا يجوز الدفع نقدًا طبقًا لأحكام القانون.'
+            : 'Payment is made via a secure payment link or directly by any '
+              'electronic method inside the app upon delivery. Cash is not '
+              'permitted under the applicable law.');
+    return showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(children: [
+          const Icon(Icons.contactless_outlined, color: Color(0xFF2E7D32)),
+          const SizedBox(width: 8),
+          Expanded(
+              child: Text(title,
+                  style: const TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w900,
+                      color: UellowColors.darkBrown))),
+        ]),
+        content: SingleChildScrollView(
+            child: Text(body,
+                style: const TextStyle(
+                    fontSize: 13, height: 1.6, color: UellowColors.text))),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dctx, false),
+              child: Text(ar ? 'إلغاء' : 'Cancel',
+                  style: const TextStyle(color: UellowColors.muted))),
+          ElevatedButton.icon(
+              onPressed: () => Navigator.pop(dctx, true),
+              icon: const Icon(Icons.check_circle_outline, size: 18),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: UellowColors.yellow,
+                  foregroundColor: UellowColors.darkBrown),
+              label: Text(ar ? 'موافق واعتمد' : 'Agree & confirm',
+                  style: const TextStyle(fontWeight: FontWeight.w900))),
+        ],
+      ),
+    );
   }
 
   Future<void> _placeOrder(_CheckoutData d) async {
@@ -430,6 +493,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ],
       ));
       return;
+    }
+    // «الدفع بالبطاقة عند الاستلام»: اعرض تعليمات الدفع واطلب
+    // «موافق واعتمد» قبل إتمام الطلب (إلغاء = لا يُنشأ الطلب).
+    final _preCode = _paymentCodeOf(d, _selectedPaymentId);
+    if (_preCode == 'card_on_delivery') {
+      if (await _showCardOnDeliveryDialog(d) != true) return;
     }
     setState(() => _placing = true);
     // كود طريقة الدفع المختارة — نحتاجه لحالة "الدفع عند الاستلام".
