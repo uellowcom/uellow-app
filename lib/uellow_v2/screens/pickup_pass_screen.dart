@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:barcode_widget/barcode_widget.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/uellow_api.dart';
@@ -140,6 +141,33 @@ class _PickupPassScreenState extends State<PickupPassScreen> {
                     color: UellowColors.darkBrown),
               ),
             ),
+            // ── باركود Code128 أسفل الـQR — يمسحه موظّف المعرض بقارئ
+            // السكان فيُدخل كود الاستلام في نافذة التأكيد بأودو ويتم التسليم.
+            if (token.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: 250,
+                padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: UellowColors.border),
+                ),
+                child: BarcodeWidget(
+                  barcode: Barcode.code128(),
+                  data: token,
+                  drawText: true,
+                  height: 64,
+                  color: UellowColors.darkBrown,
+                  style: const TextStyle(fontSize: 10, letterSpacing: 1,
+                      fontWeight: FontWeight.w700,
+                      color: UellowColors.darkBrown),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(ar ? 'للمسح بقارئ المعرض' : 'For showroom scanner',
+                  style: UT.small),
+            ],
             const SizedBox(height: 14),
             Text(ar ? 'رقم الطلب' : 'Order',
                 style: UT.small),
