@@ -79,6 +79,10 @@ class _PickupPassScreenState extends State<PickupPassScreen> {
     final token = (pickup?.passToken.isNotEmpty == true)
         ? pickup!.passToken
         : (order.name.isNotEmpty ? order.name : 'ORD-${order.id}');
+    // كود الاستلام القصير (٥ خانات)؛ للطلبات القديمة قبله نعود للتوكن.
+    final code = (pickup?.pickupCode.isNotEmpty == true)
+        ? pickup!.pickupCode
+        : token;
     final showroom = pickup?.location?.name(UellowApi.instance.lang) ?? '';
     final lat = pickup?.location?.lat;
     final lng = pickup?.location?.lng;
@@ -122,7 +126,7 @@ class _PickupPassScreenState extends State<PickupPassScreen> {
               ]),
             ),
             const SizedBox(height: 16),
-            // رمز QR
+            // رمز QR — يحمل كود الاستلام
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -131,7 +135,7 @@ class _PickupPassScreenState extends State<PickupPassScreen> {
                 border: Border.all(color: UellowColors.yellow, width: 2),
               ),
               child: QrImageView(
-                data: token, size: 210,
+                data: code, size: 210,
                 backgroundColor: Colors.white,
                 eyeStyle: const QrEyeStyle(
                     eyeShape: QrEyeShape.square,
@@ -141,12 +145,41 @@ class _PickupPassScreenState extends State<PickupPassScreen> {
                     color: UellowColors.darkBrown),
               ),
             ),
-            // ── باركود Code128 أسفل الـQR — يمسحه موظّف المعرض بقارئ
-            // السكان فيُدخل كود الاستلام في نافذة التأكيد بأودو ويتم التسليم.
-            if (token.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            // ── كود الاستلام (٥ خانات) — بارز، يبرزه العميل للموظف (نقرة لنسخه)
+            Text(ar ? 'كود الاستلام' : 'Pickup code', style: UT.small),
+            const SizedBox(height: 4),
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () async {
+                await Clipboard.setData(ClipboardData(text: code));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(ar ? 'تم نسخ كود الاستلام' : 'Pickup code copied'),
+                      duration: const Duration(seconds: 2)));
+                }
+              },
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF8E1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: UellowColors.yellow, width: 1.5),
+                ),
+                child: Text(code,
+                    textDirection: TextDirection.ltr,
+                    style: const TextStyle(fontSize: 32,
+                        fontWeight: FontWeight.w900, letterSpacing: 8,
+                        color: UellowColors.darkBrown)),
+              ),
+            ),
+            // ── باركود أسفل الكود — يمسحه موظّف المعرض بقارئ السكان ليُدخل
+            // الكود في نافذة التأكيد بأودو ويتم التسليم.
+            if (code.isNotEmpty) ...[
               const SizedBox(height: 12),
               Container(
-                width: 250,
+                width: 230,
                 padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -155,11 +188,11 @@ class _PickupPassScreenState extends State<PickupPassScreen> {
                 ),
                 child: BarcodeWidget(
                   barcode: Barcode.code128(),
-                  data: token,
+                  data: code,
                   drawText: true,
-                  height: 64,
+                  height: 60,
                   color: UellowColors.darkBrown,
-                  style: const TextStyle(fontSize: 10, letterSpacing: 1,
+                  style: const TextStyle(fontSize: 12, letterSpacing: 2,
                       fontWeight: FontWeight.w700,
                       color: UellowColors.darkBrown),
                 ),
@@ -191,32 +224,6 @@ class _PickupPassScreenState extends State<PickupPassScreen> {
                         color: UellowColors.darkBrown)),
               ),
             ),
-            const SizedBox(height: 10),
-            // كود الاستلام — يبرزه العميل للموظف للتأكيد قبل التسليم (نقرة لنسخه)
-            if (token.isNotEmpty) ...[
-              Text(ar ? 'كود الاستلام (أبرزه عند التسليم)' : 'Pickup code (show on collection)',
-                  style: UT.small),
-              const SizedBox(height: 2),
-              InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: () async {
-                  await Clipboard.setData(ClipboardData(text: token));
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text(ar ? 'تم نسخ كود الاستلام' : 'Pickup code copied'),
-                        duration: const Duration(seconds: 2)));
-                  }
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  child: Text(token,
-                      textDirection: TextDirection.ltr,
-                      style: const TextStyle(fontSize: 14,
-                          fontWeight: FontWeight.w800, letterSpacing: 1,
-                          color: UellowColors.darkBrown)),
-                ),
-              ),
-            ],
           ]),
         ),
         const SizedBox(height: 14),

@@ -493,12 +493,14 @@ class UellowOrderPickup {
   final bool payAtPickup;
   final String? state; // الحالة: ready أو picked_up أو null
   final String passToken;
+  final String pickupCode;
   final UellowPickupLocation? location;
   const UellowOrderPickup({
     required this.isPickup,
     this.payAtPickup = false,
     this.state,
     this.passToken = '',
+    this.pickupCode = '',
     this.location,
   });
   factory UellowOrderPickup.fromJson(Map<String, dynamic> j) => UellowOrderPickup(
@@ -506,6 +508,7 @@ class UellowOrderPickup {
         payAtPickup: j['pay_at_pickup'] == true,
         state: j['state']?.toString(),
         passToken: (j['pass_token'] ?? '').toString(),
+        pickupCode: (j['pickup_code'] ?? '').toString(),
         location: (j['location'] is Map)
             ? UellowPickupLocation.fromJson(
                 Map<String, dynamic>.from(j['location'] as Map))
@@ -1142,6 +1145,7 @@ class UellowOrderDetail extends UellowOrderSummary {
   final bool canCancel;
   final bool cancelRequested;
   final bool isPaid;
+  final bool cardOnDelivery;
   /// Uellow World (China dropship) tracking: {is_dropship, ships_by_air,
   /// origin{en,ar,flag}, tracking_no, carrier, status, timeline:[{key,icon,
   /// label{en,ar}, done, date}]}. Null for normal orders.
@@ -1166,7 +1170,7 @@ class UellowOrderDetail extends UellowOrderSummary {
     required this.payment, required this.trackingNumber, required this.carrier,
     this.deliveryTracking, this.timeline = const [],
     this.canCancel = false, this.cancelRequested = false,
-    this.isPaid = false, this.dropship,
+    this.isPaid = false, this.cardOnDelivery = false, this.dropship,
     this.scheduled, this.shipment,
     this.onHold = false, this.hold,
     this.pickup,
@@ -1205,6 +1209,7 @@ class UellowOrderDetail extends UellowOrderSummary {
         canCancel: j['can_cancel'] == true,
         cancelRequested: j['cancel_requested'] == true,
         isPaid: j['is_paid'] == true,
+        cardOnDelivery: j['card_on_delivery'] == true,
         dropship: (j['dropship'] is Map)
             ? Map<String, dynamic>.from(j['dropship'] as Map)
             : null,

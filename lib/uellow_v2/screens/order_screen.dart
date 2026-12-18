@@ -92,6 +92,9 @@ class _OrderScreenState extends State<OrderScreen> {
                 if (order.timeline.isNotEmpty) _Timeline(timeline: order.timeline, ar: ar),
               ]
               else ...[
+                // «الدفع بالبطاقة عند الاستلام» لطلب توصيل: زر دفع احترافي داخل الطلب.
+                if (order.cardOnDelivery)
+                  _CodPayCard(order: order, ar: ar, onPaid: _refresh),
                 if (order.deliveryTracking != null) _EtaCard(tracking: order.deliveryTracking!, ar: ar),
                 if (order.deliveryTracking != null)
                   _JourneyStrip(tracking: order.deliveryTracking!, ar: ar),
@@ -723,7 +726,11 @@ class _PickupCard extends StatelessWidget {
         ],
         // v2026-12-16 — «الدفع بالبطاقة عند الاستلام»: زر دفع يظهر فقط
         // لطلب الاستلام غير المدفوع الذي اختار الدفع عند الاستلام.
-        if (pickup.payAtPickup && !order.isPaid) ...[
+        // مدفوع ⇒ بادج احترافي، وإلا زر الدفع لمن اختار الدفع عند الاستلام.
+        if (order.isPaid) ...[
+          const SizedBox(height: 14),
+          _PaidBadge(ar: ar),
+        ] else if (pickup.payAtPickup) ...[
           const SizedBox(height: 14),
           _PickupPayButton(order: order, ar: ar, onPaid: onPaid),
         ],
@@ -757,6 +764,89 @@ class _PickupCard extends StatelessWidget {
             ),
           ],
         ]),
+      ]),
+    );
+  }
+}
+
+// بادج «مدفوع» احترافي — يحل محل زر الدفع عند إتمام الدفع.
+class _PaidBadge extends StatelessWidget {
+  const _PaidBadge({required this.ar});
+  final bool ar;
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+            colors: [Color(0xFF1B5E20), Color(0xFF2E7D32)]),
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: const [BoxShadow(color: Color(0x332E7D32),
+            blurRadius: 10, offset: Offset(0, 4))],
+      ),
+      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        const Icon(Icons.verified_rounded, color: Colors.white, size: 20),
+        const SizedBox(width: 8),
+        Text(ar ? 'مدفوع' : 'Paid',
+            style: const TextStyle(color: Colors.white, fontSize: 15,
+                fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+      ]),
+    );
+  }
+}
+
+// بطاقة «الدفع بالبطاقة عند الاستلام» لطلب توصيل — زر دفع احترافي أو بادج مدفوع.
+class _CodPayCard extends StatelessWidget {
+  const _CodPayCard(
+      {required this.order, required this.ar, required this.onPaid});
+  final UellowOrderDetail order;
+  final bool ar;
+  final VoidCallback onPaid;
+  @override
+  Widget build(BuildContext context) {
+    final paid = order.isPaid;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+            color: paid ? const Color(0xFFD5EADD) : const Color(0xFFF3E3B5)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+            width: 40, height: 40,
+            decoration: BoxDecoration(
+                color: paid ? const Color(0xFFE7F7ED) : const Color(0xFFFFF8E1),
+                shape: BoxShape.circle),
+            child: Icon(paid ? Icons.verified_rounded : Icons.credit_card,
+                size: 20,
+                color: paid ? const Color(0xFF2E7D32) : const Color(0xFFB8860B)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+            Text(ar ? 'الدفع بالبطاقة عند الاستلام' : 'Pay by card on delivery',
+                style: UT.h3),
+            const SizedBox(height: 2),
+            Text(
+                paid
+                    ? (ar ? 'تم الدفع — شكرًا لك' : 'Paid — thank you')
+                    : (ar
+                        ? 'ادفع الآن بالبطاقة بسهولة وأمان'
+                        : 'Pay now securely by card'),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+                    color: paid
+                        ? const Color(0xFF1B5E20)
+                        : UellowColors.muted)),
+          ])),
+        ]),
+        const SizedBox(height: 14),
+        if (paid) _PaidBadge(ar: ar)
+        else _PickupPayButton(order: order, ar: ar, onPaid: onPaid),
       ]),
     );
   }
