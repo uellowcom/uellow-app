@@ -411,16 +411,51 @@ class UellowBulkTier {
 
 /// موقع نقطة الاستلام (المعرض) — الاسم والإحداثيات الجغرافية.
 class UellowPickupLocation {
-  final String name;
+  // الاسم/العنوان/المواعيد ثنائية اللغة (تتحمّل القيم القديمة String أو Map).
+  final UellowText nameText;
+  final UellowText address;
+  final UellowText hours;
+  final String mapsUrl;
+  final String phone;
+  final String whatsapp;
+  final List<String> instructionsAr;
+  final List<String> instructionsEn;
   final double? lat;
   final double? lng;
-  const UellowPickupLocation({required this.name, this.lat, this.lng});
-  factory UellowPickupLocation.fromJson(Map<String, dynamic> j) =>
-      UellowPickupLocation(
-        name: (j['name'] ?? '').toString(),
-        lat: (j['lat'] as num?)?.toDouble(),
-        lng: (j['lng'] as num?)?.toDouble(),
-      );
+  const UellowPickupLocation({
+    required this.nameText,
+    this.address = const UellowText('', ''),
+    this.hours = const UellowText('', ''),
+    this.mapsUrl = '',
+    this.phone = '',
+    this.whatsapp = '',
+    this.instructionsAr = const [],
+    this.instructionsEn = const [],
+    this.lat,
+    this.lng,
+  });
+  // اسم الموقع بلغة العرض الحالية.
+  String name(String lang) => nameText.current(lang);
+  // خطوات الاستلام بلغة العرض.
+  List<String> steps(String lang) =>
+      lang.toLowerCase().startsWith('ar') ? instructionsAr : instructionsEn;
+  static List<String> _steps(dynamic v) =>
+      (v is List) ? v.map((e) => e.toString()).toList() : const [];
+  factory UellowPickupLocation.fromJson(Map<String, dynamic> j) {
+    final instr = j['instructions'];
+    return UellowPickupLocation(
+      nameText: UellowText.fromJson(j['name']),
+      address: UellowText.fromJson(j['address']),
+      hours: UellowText.fromJson(j['hours']),
+      mapsUrl: (j['maps_url'] ?? '').toString(),
+      phone: (j['phone'] ?? '').toString(),
+      whatsapp: (j['whatsapp'] ?? '').toString(),
+      instructionsAr: _steps((instr is Map) ? instr['ar'] : null),
+      instructionsEn: _steps((instr is Map) ? instr['en'] : null),
+      lat: (j['lat'] as num?)?.toDouble(),
+      lng: (j['lng'] as num?)?.toDouble(),
+    );
+  }
 }
 
 /// توفّر المنتج للاستلام من المعرض (BOPIS) — تظهر منه شارة "متوفّر بالمعرض".

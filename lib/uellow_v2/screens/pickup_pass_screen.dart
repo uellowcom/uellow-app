@@ -78,7 +78,7 @@ class _PickupPassScreenState extends State<PickupPassScreen> {
     final token = (pickup?.passToken.isNotEmpty == true)
         ? pickup!.passToken
         : (order.name.isNotEmpty ? order.name : 'ORD-${order.id}');
-    final showroom = pickup?.location?.name ?? '';
+    final showroom = pickup?.location?.name(UellowApi.instance.lang) ?? '';
     final lat = pickup?.location?.lat;
     final lng = pickup?.location?.lng;
     final collected = pickup?.state == 'picked_up';

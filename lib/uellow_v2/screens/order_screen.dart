@@ -502,6 +502,70 @@ class _ShipmentCard extends StatelessWidget {
 // v2026-12-16 — زر «ادفع الآن بالبطاقة» لطلب الاستلام غير المدفوع. يبدأ دفع
 // UPayments المستضاف (بطاقة/كي نت/Apple Pay — بلا تقسيط ولا كاش) ثم يتحقّق من
 // الحالة فعليًا من الخادم ويُحدّث الشاشة.
+// شيت اختيار وسيلة الدفع لطلب استلام قائم — بطاقة/كي نت/Apple/Google
+// (التقسيط والكاش مستبعدان بالكامل).
+Future<String?> _pickPayMethod(BuildContext context, bool ar) async {
+  final opts = <List<String>>[
+    ['card', ar ? 'بطاقة' : 'Card', '\u{1F4B3}'],
+    ['knet', ar ? 'كي نت' : 'KNET', '\u{1F7E6}'],
+    if (Platform.isIOS) ['apple_pay', 'Apple Pay', '\u{1F34E}'],
+    if (Platform.isAndroid) ['google_pay', 'Google Pay', 'G'],
+  ];
+  return showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    builder: (bctx) => Container(
+      decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      padding: EdgeInsets.fromLTRB(
+          16, 16, 16, 16 + MediaQuery.of(bctx).padding.bottom),
+      child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(ar ? 'اختر وسيلة الدفع' : 'Choose payment method',
+                style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF3E3020))),
+            const SizedBox(height: 4),
+            Text(
+                ar
+                    ? 'بلا تقسيط · بلا دفع عند الاستلام'
+                    : 'No installments · no cash on delivery',
+                style: const TextStyle(fontSize: 11.5, color: Colors.black54)),
+            const SizedBox(height: 12),
+            for (final op in opts)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 9),
+                child: Material(
+                  color: const Color(0xFFF6F4EE),
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    onTap: () => Navigator.pop(bctx, op[0]),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(children: [
+                        Text(op[2], style: const TextStyle(fontSize: 20)),
+                        const SizedBox(width: 12),
+                        Expanded(
+                            child: Text(op[1],
+                                style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800))),
+                        const Icon(Icons.chevron_left, color: Colors.black38),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
+    ),
+  );
+}
+
 class _PickupPayButton extends StatefulWidget {
   const _PickupPayButton(
       {required this.order, required this.ar, required this.onPaid});
@@ -524,9 +588,12 @@ class _PickupPayButtonState extends State<_PickupPayButton> {
 
   Future<void> _pay() async {
     final ar = widget.ar;
+    final pm = await _pickPayMethod(context, ar);
+    if (pm == null) return;
     setState(() => _busy = true);
     try {
-      final url = await UellowApi.instance.orders.orderPay(widget.order.id);
+      final url =
+          await UellowApi.instance.orders.orderPay(widget.order.id, pm: pm);
       if (!mounted) return;
       if (url == null || url.isEmpty) {
         _snack(ar ? 'تعذّر بدء الدفع' : 'Could not start payment', bad: true);
@@ -599,7 +666,7 @@ class _PickupCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final showroom = pickup.location?.name ?? '';
+    final showroom = pickup.location?.name(ar ? 'ar' : 'en') ?? '';
     final lat = pickup.location?.lat;
     final lng = pickup.location?.lng;
     final state = pickup.state;

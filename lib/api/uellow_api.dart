@@ -1164,9 +1164,9 @@ class _OrdersApi {
   /// v2026-12-16 — «الدفع بالبطاقة عند الاستلام»: بدء دفع طلب استلام قائم
   /// غير مدفوع عبر UPayments. يُرجع رابط الدفع المستضاف (بطاقة/كي نت/Apple
   /// Pay — بلا تقسيط ولا كاش) أو null إن تعذّر.
-  Future<String?> orderPay(int orderId) async {
+  Future<String?> orderPay(int orderId, {String? pm}) async {
     final res = await _c._post('/api/mobile/v2/orders/$orderId/pay',
-        auth: true);
+        auth: true, body: {if (pm != null && pm.isNotEmpty) 'pm': pm});
     final data = (res['data'] as Map?)?.cast<String, dynamic>();
     return data?['payment_url'] as String?;
   }

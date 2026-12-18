@@ -15,6 +15,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/uellow_api.dart';
 import '../../api/uellow_models.dart';
@@ -273,6 +274,102 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     ));
   }
 
+  // هل طريقة الشحن المختارة = الاستلام من المعرض؟
+  bool _selectedMethodIsPickup(_CheckoutData d) {
+    for (final mm in d.shippingMethods) {
+      if ((mm['id'] as int?) == _selectedCarrierId) {
+        return mm['is_pickup'] == true;
+      }
+    }
+    return false;
+  }
+
+  // حوار خفيف لجمع الاسم والهاتف فقط للاستلام (بلا عنوان).
+  Future<void> _showPickupContactDialog(
+      _CheckoutData d, Map<String, dynamic>? cur) async {
+    final ar = UellowApi.instance.lang == 'ar';
+    final nameC = TextEditingController(text: (cur?['name'] ?? '').toString());
+    final phoneC =
+        TextEditingController(text: (cur?['phone'] ?? '').toString());
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(children: [
+          const Icon(Icons.storefront_outlined, color: Color(0xFF2E7D32)),
+          const SizedBox(width: 8),
+          Expanded(
+              child: Text(ar ? 'أكمل بياناتك للاستلام' : 'Your pickup details',
+                  style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                      color: UellowColors.darkBrown))),
+        ]),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(
+              ar
+                  ? 'نحتاج اسمك ورقم هاتفك فقط لنُعلِمك عند جاهزية الطلب — بلا عنوان.'
+                  : 'We only need your name and phone to notify you — no address.',
+              style:
+                  const TextStyle(fontSize: 12.5, color: UellowColors.muted)),
+          const SizedBox(height: 12),
+          TextField(
+              controller: nameC,
+              decoration: InputDecoration(
+                  labelText: ar ? 'الاسم' : 'Name',
+                  prefixIcon: const Icon(Icons.person_outline, size: 18),
+                  border: const OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(
+              controller: phoneC,
+              keyboardType: TextInputType.phone,
+              decoration: InputDecoration(
+                  labelText: ar ? 'رقم الهاتف' : 'Phone',
+                  prefixIcon: const Icon(Icons.phone_outlined, size: 18),
+                  border: const OutlineInputBorder())),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dctx, false),
+              child: Text(ar ? 'إلغاء' : 'Cancel',
+                  style: const TextStyle(color: UellowColors.muted))),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(dctx, true),
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: UellowColors.yellow,
+                  foregroundColor: UellowColors.darkBrown),
+              child: Text(ar ? 'تأكيد' : 'Confirm',
+                  style: const TextStyle(fontWeight: FontWeight.w900))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final name = nameC.text.trim();
+    final phone = phoneC.text.trim();
+    if (name.isEmpty || phone.isEmpty) return;
+    try {
+      final data = {'name': name, 'phone': phone};
+      UellowAddress saved;
+      if (cur != null && cur['id'] != null) {
+        saved =
+            await UellowApi.instance.addresses.update(cur['id'] as int, data);
+      } else {
+        saved = await UellowApi.instance.addresses.create(data);
+      }
+      if (!mounted) return;
+      setState(() {
+        _selectedAddressId = saved.id;
+        _data = _bootstrap();
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(ar ? 'تعذّر الحفظ، حاول مجددًا' : 'Could not save'),
+            backgroundColor: UellowColors.danger));
+      }
+    }
+  }
+
   Future<void> _placeOrder(_CheckoutData d) async {
     if (_placing) return;
     // v2.1.18 — the order can only be placed with a COMPLETE address
@@ -285,7 +382,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (a['id'] == _selectedAddressId) { cur = a; break; }
     }
     cur ??= addrs.isNotEmpty ? addrs.first : null;
-    if (cur == null || !addrComplete(cur)) {
+    // v2026-12-18 — الاستلام من المعرض لا يحتاج عنوانًا؛ اسم + هاتف يكفيان.
+    if (_selectedMethodIsPickup(d)) {
+      if (cur == null || !pickupContactComplete(cur)) {
+        await _showPickupContactDialog(d, cur);
+        return;
+      }
+    } else if (cur == null || !addrComplete(cur)) {
       final ar = UellowApi.instance.lang == 'ar';
       await showDialog(context: context, builder: (dctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -441,7 +544,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       for (final m in d.shippingMethods) {
         if (m['id'] == _selectedCarrierId) {
           if (m['is_pickup'] == true) isPickupOrder = true;
-          pickupShowroom = ((m['location'] as Map?)?['name'] ?? '').toString();
+          final _psn = (m['location'] as Map?)?['name'];
+          pickupShowroom = (_psn is Map)
+              ? ((_psn[UellowApi.instance.lang] ?? _psn['en'] ?? '').toString())
+              : ((_psn ?? '').toString());
           break;
         }
       }
@@ -861,6 +967,281 @@ bool addrComplete(Map<String, dynamic> a) {
   return has('phone') && has('street') && has('city');
 }
 
+// v2026-12-18 — للاستلام من المعرض يكفي اسم + هاتف (بلا شارع/مدينة).
+bool pickupContactComplete(Map<String, dynamic> a) {
+  bool has(String k) => ((a[k] as String?) ?? '').trim().isNotEmpty;
+  return has('name') && has('phone');
+}
+
+// زر «تفاصيل» على خانة الاستلام — يفتح شيت بيانات المعرض وآلية الاستلام.
+Widget _pickupDetailsButton(BuildContext context, dynamic loc, String lang) {
+  final ar = lang.toLowerCase().startsWith('ar');
+  return GestureDetector(
+    onTap: () => _showPickupDetailsSheet(context, loc, lang),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFF2E7D32), width: 1.4),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.info_outline, size: 13, color: Color(0xFF1B5E20)),
+        const SizedBox(width: 4),
+        Text(ar ? 'تفاصيل' : 'Details',
+            style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w900,
+                color: Color(0xFF1B5E20))),
+      ]),
+    ),
+  );
+}
+
+Widget _pkInfoRow(IconData ic, String k, String v) => Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+          color: Colors.white, borderRadius: BorderRadius.circular(12)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(ic, size: 18, color: const Color(0xFF2E7D32)),
+        const SizedBox(width: 9),
+        Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(k,
+              style: const TextStyle(
+                  fontSize: 11,
+                  color: UellowColors.muted,
+                  fontWeight: FontWeight.w700)),
+          const SizedBox(height: 1),
+          Text(v,
+              style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: UellowColors.ink)),
+        ])),
+      ]),
+    );
+
+Widget _pkActionBtn(
+        IconData ic, String label, Color c, bool filled, VoidCallback onTap) =>
+    Material(
+      color: filled ? c : Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 11),
+          decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: filled ? null : Border.all(color: c, width: 1.4)),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(ic, size: 16, color: filled ? Colors.white : c),
+            const SizedBox(width: 6),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                    color: filled ? Colors.white : c)),
+          ]),
+        ),
+      ),
+    );
+
+// شيت سفلي يعرض عنوان المعرض ومواعيده وأرقامه وخطوات الاستلام.
+Future<void> _showPickupDetailsSheet(
+    BuildContext context, dynamic loc, String lang) async {
+  final ar = lang.toLowerCase().startsWith('ar');
+  final m = (loc is Map) ? Map<String, dynamic>.from(loc) : <String, dynamic>{};
+  String bi(dynamic v) {
+    if (v is Map) return (v[ar ? 'ar' : 'en'] ?? v['en'] ?? '').toString();
+    return (v ?? '').toString();
+  }
+
+  final address = bi(m['address']);
+  final hours = bi(m['hours']);
+  final phone = (m['phone'] ?? '').toString();
+  final whatsapp = (m['whatsapp'] ?? '').toString();
+  final mapsUrl = (m['maps_url'] ?? '').toString();
+  final instr = m['instructions'];
+  final steps = (instr is Map && instr[ar ? 'ar' : 'en'] is List)
+      ? (instr[ar ? 'ar' : 'en'] as List).map((e) => e.toString()).toList()
+      : <String>[];
+  final telDigits = phone.replaceAll(' ', '');
+  final waDigits = whatsapp.replaceAll(RegExp(r'[^0-9]'), '');
+  await showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (bctx) => Container(
+      decoration: const BoxDecoration(
+          color: Color(0xFFF4EEE1),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      padding: EdgeInsets.fromLTRB(
+          16, 14, 16, 16 + MediaQuery.of(bctx).padding.bottom),
+      child: SingleChildScrollView(
+        child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                  child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                          color: Colors.black26,
+                          borderRadius: BorderRadius.circular(2)))),
+              const SizedBox(height: 14),
+              Row(children: [
+                Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12)),
+                    child: const Icon(Icons.storefront_outlined,
+                        color: Color(0xFF2E7D32))),
+                const SizedBox(width: 10),
+                Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                      Text(
+                          ar
+                              ? 'الاستلام من المعرض'
+                              : 'Pick up from showroom',
+                          style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                              color: UellowColors.darkBrown)),
+                      Text(ar ? 'مجاني · بلا رسوم توصيل' : 'Free · no delivery fee',
+                          style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF1B5E20))),
+                    ])),
+              ]),
+              if (address.isNotEmpty)
+                _pkInfoRow(Icons.place_outlined, ar ? 'العنوان' : 'Address',
+                    address),
+              if (hours.isNotEmpty)
+                _pkInfoRow(Icons.schedule_outlined,
+                    ar ? 'مواعيد العمل' : 'Working hours', hours),
+              if (phone.isNotEmpty)
+                _pkInfoRow(
+                    Icons.call_outlined, ar ? 'للتواصل' : 'Contact', phone),
+              if (steps.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(ar ? 'آلية الاستلام' : 'How to collect',
+                    style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w900,
+                        color: UellowColors.darkBrown)),
+                const SizedBox(height: 8),
+                for (int i = 0; i < steps.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 9),
+                    child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                              width: 22,
+                              height: 22,
+                              alignment: Alignment.center,
+                              decoration: const BoxDecoration(
+                                  color: Color(0xFFE7F7ED),
+                                  shape: BoxShape.circle),
+                              child: Text('${i + 1}',
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w900,
+                                      color: Color(0xFF1B5E20)))),
+                          const SizedBox(width: 10),
+                          Expanded(
+                              child: Text(steps[i],
+                                  style: const TextStyle(
+                                      fontSize: 12.5,
+                                      height: 1.4,
+                                      color: UellowColors.ink))),
+                        ]),
+                  ),
+              ],
+              const SizedBox(height: 14),
+              Row(children: [
+                if (mapsUrl.isNotEmpty)
+                  Expanded(
+                      child: _pkActionBtn(
+                          Icons.near_me_outlined,
+                          ar ? 'الاتجاهات' : 'Directions',
+                          const Color(0xFF2E7D32),
+                          false,
+                          () => launchUrl(Uri.parse(mapsUrl),
+                              mode: LaunchMode.externalApplication))),
+                if (mapsUrl.isNotEmpty && phone.isNotEmpty)
+                  const SizedBox(width: 9),
+                if (phone.isNotEmpty)
+                  Expanded(
+                      child: _pkActionBtn(Icons.call, ar ? 'اتصال' : 'Call',
+                          const Color(0xFF2E7D32), true,
+                          () => launchUrl(Uri.parse('tel:' + telDigits)))),
+              ]),
+              if (waDigits.isNotEmpty) ...[
+                const SizedBox(height: 9),
+                _pkActionBtn(
+                    Icons.chat,
+                    ar ? 'تواصل واتساب' : 'WhatsApp',
+                    const Color(0xFF25D366),
+                    true,
+                    () => launchUrl(Uri.parse('https://wa.me/' + waDigits),
+                        mode: LaunchMode.externalApplication)),
+              ],
+              const SizedBox(height: 10),
+              SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                      onPressed: () => Navigator.pop(bctx),
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: UellowColors.darkBrown,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13)),
+                      child: Text(ar ? 'تمام، فهمت' : 'Got it',
+                          style:
+                              const TextStyle(fontWeight: FontWeight.w900)))),
+            ]),
+      ),
+    ),
+  );
+}
+
+// حوار سبب تعطيل وسيلة الدفع (الكاش «غير متاحة بالكويت»).
+void _showPayReason(BuildContext context, String title, String body) {
+  final ar = UellowApi.instance.lang == 'ar';
+  showDialog(
+    context: context,
+    builder: (dctx) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Row(children: [
+        const Icon(Icons.info_outline, color: Color(0xFFC23B2B)),
+        const SizedBox(width: 8),
+        Expanded(
+            child: Text(title,
+                style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    color: UellowColors.darkBrown))),
+      ]),
+      content: Text(body, style: const TextStyle(fontSize: 13, height: 1.5)),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(dctx),
+            child: Text(ar ? 'حسناً' : 'OK'))
+      ],
+    ),
+  );
+}
+
 class _AddressList extends StatelessWidget {
   const _AddressList({
     required this.addresses, required this.selected,
@@ -1248,8 +1629,10 @@ class _ShippingMethodList extends StatelessWidget {
           ?? (m['availability_note'] as Map?)?['en'] ?? '').toString();
       // الاستلام من المعرض (BOPIS): أيقونة متجر + سطر موقع المعرض بدل الشاحنة.
       final isPickup = m['is_pickup'] == true;
-      final pickupLocName =
-          ((m['location'] as Map?)?['name'] ?? '').toString();
+      final _locNameRaw = (m['location'] as Map?)?['name'];
+      final pickupLocName = (_locNameRaw is Map)
+          ? ((_locNameRaw[lang] ?? _locNameRaw['en'] ?? '').toString())
+          : ((_locNameRaw ?? '').toString());
       return GestureDetector(
         // v2.1.98 — an after-hours method can't be selected (confirming
         // it would fail); a small toast explains instead.
@@ -1345,7 +1728,9 @@ class _ShippingMethodList extends StatelessWidget {
             // v2.2.00 — trailing column also hosts the unavailable chip.
             Column(crossAxisAlignment: CrossAxisAlignment.end,
                 mainAxisSize: MainAxisSize.min, children: [
-            m['is_free'] == true
+            isPickup
+                ? _pickupDetailsButton(context, m['location'], lang)
+                : m['is_free'] == true
                 ? Column(crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                     Container(
@@ -1635,7 +2020,21 @@ class _PaymentMethodGrid extends StatelessWidget {
           final label = rawName is Map
               ? (rawName[ar ? 'ar' : 'en'] ?? rawName['en'] ?? code).toString()
               : (rawName as String?) ?? code;
-          return Opacity(
+          final _bdg = m['badge'];
+          final _badgeTxt = (_bdg is Map)
+              ? ((_bdg[ar ? 'ar' : 'en'] ?? _bdg['en'] ??
+                      (ar ? 'غير متوفر' : 'Unavailable'))
+                  .toString())
+              : (ar ? 'غير متوفر' : 'Unavailable');
+          final _rsn = m['reason'];
+          final _reasonTxt = (_rsn is Map)
+              ? ((_rsn[ar ? 'ar' : 'en'] ?? _rsn['en'] ?? '').toString())
+              : ((_rsn ?? '').toString());
+          return GestureDetector(
+            onTap: _reasonTxt.isEmpty
+                ? null
+                : () => _showPayReason(context, _badgeTxt, _reasonTxt),
+            child: Opacity(
             opacity: 0.55,
             child: Stack(children: [
               Container(
@@ -1667,12 +2066,33 @@ class _PaymentMethodGrid extends StatelessWidget {
                     color: const Color(0xFFC23B2B),
                     borderRadius: BorderRadius.circular(5),
                   ),
-                  child: Text(ar ? 'غير متوفر' : 'Unavailable',
+                  child: Text(_badgeTxt,
                       style: const TextStyle(color: Colors.white,
                           fontSize: 8.5, fontWeight: FontWeight.w900)),
                 ),
               ),
+              if (_reasonTxt.isNotEmpty)
+                PositionedDirectional(
+                  top: 6,
+                  end: 6,
+                  child: Container(
+                    width: 18,
+                    height: 18,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                            color: const Color(0xFFC23B2B), width: 1.3)),
+                    child: const Text('i',
+                        style: TextStyle(
+                            color: Color(0xFFC23B2B),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900)),
+                  ),
+                ),
             ]),
+          ),
           );
         },
       ),
