@@ -163,6 +163,32 @@ class _PickupPassScreenState extends State<PickupPassScreen> {
                         color: UellowColors.darkBrown)),
               ),
             ),
+            const SizedBox(height: 10),
+            // كود الاستلام — يبرزه العميل للموظف للتأكيد قبل التسليم (نقرة لنسخه)
+            if (token.isNotEmpty) ...[
+              Text(ar ? 'كود الاستلام (أبرزه عند التسليم)' : 'Pickup code (show on collection)',
+                  style: UT.small),
+              const SizedBox(height: 2),
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () async {
+                  await Clipboard.setData(ClipboardData(text: token));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(ar ? 'تم نسخ كود الاستلام' : 'Pickup code copied'),
+                        duration: const Duration(seconds: 2)));
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  child: Text(token,
+                      textDirection: TextDirection.ltr,
+                      style: const TextStyle(fontSize: 14,
+                          fontWeight: FontWeight.w800, letterSpacing: 1,
+                          color: UellowColors.darkBrown)),
+                ),
+              ),
+            ],
           ]),
         ),
         const SizedBox(height: 14),
