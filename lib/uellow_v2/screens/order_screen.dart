@@ -726,11 +726,12 @@ class _PickupCard extends StatelessWidget {
         ],
         // v2026-12-16 — «الدفع بالبطاقة عند الاستلام»: زر دفع يظهر فقط
         // لطلب الاستلام غير المدفوع الذي اختار الدفع عند الاستلام.
-        // مدفوع ⇒ بادج احترافي، وإلا زر الدفع لمن اختار الدفع عند الاستلام.
+        // مدفوع ⇒ بادج احترافي؛ وإلا نُظهر زر الدفع دائمًا لطلب الاستلام
+        // غير المدفوع (يمكنه الدفع بالبطاقة في أي وقت).
         if (order.isPaid) ...[
           const SizedBox(height: 14),
           _PaidBadge(ar: ar),
-        ] else if (pickup.payAtPickup) ...[
+        ] else ...[
           const SizedBox(height: 14),
           _PickupPayButton(order: order, ar: ar, onPaid: onPaid),
         ],
