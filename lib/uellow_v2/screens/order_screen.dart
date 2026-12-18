@@ -604,14 +604,18 @@ class _PickupPayButtonState extends State<_PickupPayButton> {
       if (!mounted) return;
       // لا نثق بنتيجة الـwebview وحدها — نسأل الخادم عن حالة الدفع الحقيقية.
       bool paid = false;
+      bool pending = false;
       for (int i = 0; i < 6; i++) {
         try {
           final st = await UellowApi.instance.orders
               .verifyPayment(widget.order.id);
-          if (st['paid'] == true || st['confirmed'] == true) {
+          // الدفع الحقيقي وحده ينهي الانتظار. «مؤكَّد» لا يعني «مدفوع»:
+          // طلب الاستلام يُؤكَّد مسبقًا قبل الدفع، فلا نعتمد عليه إطلاقًا.
+          if (st['paid'] == true) {
             paid = true;
             break;
           }
+          pending = st['pending'] == true;
         } catch (_) {}
         if (!mounted) return;
         await Future.delayed(const Duration(seconds: 2));
@@ -620,9 +624,12 @@ class _PickupPayButtonState extends State<_PickupPayButton> {
       if (paid) {
         _snack(ar ? 'تم الدفع بنجاح ✓' : 'Payment successful ✓');
         widget.onPaid();
+      } else if (pending) {
+        _snack(ar
+            ? 'جارٍ تأكيد الدفع… سنحدّث الحالة قريبًا'
+            : 'Confirming your payment… we will update shortly');
       } else {
-        _snack(ar ? 'لم يكتمل الدفع بعد' : 'Payment not completed yet',
-            bad: true);
+        _snack(ar ? 'لم يكتمل الدفع' : 'Payment not completed', bad: true);
       }
     } catch (_) {
       if (mounted) _snack(ar ? 'تعذّر الدفع' : 'Payment failed', bad: true);

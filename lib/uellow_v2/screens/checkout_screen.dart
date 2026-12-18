@@ -471,7 +471,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           try {
             final st = await UellowApi.instance.orders
                 .verifyPayment(result.orderId);
-            if (st['paid'] == true || st['confirmed'] == true) {
+            // paid وحده يثبت الدفع — «مؤكَّد» غير كافٍ (قد يُؤكَّد الطلب
+            // دون التقاط الدفعة). pending يُعرض كحالة «جارٍ التأكيد».
+            if (st['paid'] == true) {
               serverPaid = true;
               break;
             }
@@ -998,7 +1000,7 @@ Widget _pickupDetailsButton(BuildContext context, dynamic loc, String lang) {
   );
 }
 
-Widget _pkInfoRow(IconData ic, String k, String v) => Container(
+Widget _pkInfoRow(IconData ic, String k, String v, {bool ltr = false}) => Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(11),
       decoration: BoxDecoration(
@@ -1016,6 +1018,8 @@ Widget _pkInfoRow(IconData ic, String k, String v) => Container(
                   fontWeight: FontWeight.w700)),
           const SizedBox(height: 1),
           Text(v,
+              // الأرقام (كالهاتف) يجب أن تُقرأ يسار→يمين حتى في RTL.
+              textDirection: ltr ? TextDirection.ltr : null,
               style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -1131,7 +1135,8 @@ Future<void> _showPickupDetailsSheet(
                     ar ? 'مواعيد العمل' : 'Working hours', hours),
               if (phone.isNotEmpty)
                 _pkInfoRow(
-                    Icons.call_outlined, ar ? 'للتواصل' : 'Contact', phone),
+                    Icons.call_outlined, ar ? 'للتواصل' : 'Contact', phone,
+                    ltr: true),
               if (steps.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 Text(ar ? 'آلية الاستلام' : 'How to collect',
