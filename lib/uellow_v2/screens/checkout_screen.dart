@@ -1818,6 +1818,7 @@ class _PaymentMethodGrid extends StatelessWidget {
       case 'apple_pay':    return Icons.phone_iphone_outlined;
       case 'cod':          return Icons.local_shipping_outlined;
       case 'pay_at_pickup':return Icons.storefront_outlined;
+      case 'card_on_delivery':return Icons.contactless_outlined;
       case 'tabby':        return Icons.event_note;
       case 'tamara':       return Icons.calendar_month;
       case 'taly':         return Icons.access_time;
