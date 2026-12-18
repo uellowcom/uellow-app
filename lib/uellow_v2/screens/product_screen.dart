@@ -1210,108 +1210,99 @@ class _ShowroomBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final ar = UellowApi.instance.lang == 'ar';
     final loc = pickup.location;
+    // سطر الموقع = اسم المعرض + أول مقطع من العنوان (إن وُجد)
     final addr = loc != null ? loc.address.current(ar ? 'ar' : 'en') : '';
-    final shortLoc =
-        addr.isEmpty ? '' : addr.split(RegExp(r'[-–·]')).first.trim();
+    final shortAddr =
+        addr.isEmpty ? '' : addr.split(RegExp(r'[-\u2013\u00B7]')).first.trim();
+    final name = loc != null ? loc.name(ar ? 'ar' : 'en') : '';
+    final locLine =
+        [name, shortAddr].where((e) => e.trim().isNotEmpty).join(' \u00B7 ');
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-              colors: [Color(0xFFF5C320), Color(0xFFFFDF7E)]),
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: const [BoxShadow(
-              color: Color(0x40E0A800), blurRadius: 16, offset: Offset(0, 6))],
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(2),
-          child: Material(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: loc == null
-                  ? null
-                  : () => _showShowroomSheet(context, loc, ar),
-              child: Padding(
-                padding: const EdgeInsets.all(13),
-                child: Row(children: [
-                  Container(
-                    width: 46, height: 46,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      gradient: const LinearGradient(
-                          begin: Alignment.topLeft, end: Alignment.bottomRight,
-                          colors: [UellowColors.darkBrown,
-                              UellowColors.darkSoft]),
-                      boxShadow: const [BoxShadow(color: Color(0x4D412402),
-                          blurRadius: 10, offset: Offset(0, 4))],
-                    ),
-                    child: const Icon(Icons.storefront_rounded,
-                        color: Colors.white, size: 24),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(child: Column(
+      // صفّ مسطّح نحيف — بلا إطار/وهج، خطّان رفيعان أعلى وأسفل
+      padding: const EdgeInsets.only(top: 10, bottom: 2),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap:
+              loc == null ? null : () => _showShowroomSheet(context, loc, ar),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            decoration: const BoxDecoration(
+              border: Border(
+                top: BorderSide(color: Color(0xFFEEE7D8)),
+                bottom: BorderSide(color: Color(0xFFEEE7D8)),
+              ),
+            ),
+            child: Row(children: [
+              // أيقونة صغيرة بخلفية ذهبية باهتة
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF6DE),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(Icons.storefront_rounded,
+                    color: UellowColors.darkBrown, size: 19),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                  child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                    Row(children: [
-                      Text(ar ? 'متوفر بالمعرض' : 'Available in showroom',
-                          style: const TextStyle(fontSize: 15.5,
-                              fontWeight: FontWeight.w900,
-                              color: UellowColors.darkBrown)),
-                      const SizedBox(width: 7),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                            color: const Color(0xFFE7F7ED),
-                            borderRadius: BorderRadius.circular(999)),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          Container(width: 7, height: 7,
-                              decoration: const BoxDecoration(
-                                  color: Color(0xFF1C7A46),
-                                  shape: BoxShape.circle)),
-                          const SizedBox(width: 5),
-                          Text(ar ? 'متوفر الآن' : 'In stock',
-                              style: const TextStyle(fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: Color(0xFF1C7A46))),
-                        ]),
-                      ),
-                    ]),
-                    const SizedBox(height: 3),
-                    Text(
-                        ar
-                            ? 'عايِنه قبل الشراء · استلِمه فورًا بدون شحن'
-                            : 'See it before buying · collect instantly',
-                        style: const TextStyle(fontSize: 12,
-                            color: UellowColors.muted)),
-                    if (shortLoc.isNotEmpty) ...[
-                      const SizedBox(height: 5),
+                    Text(ar ? 'متوفّر بالمعرض' : 'Available in showroom',
+                        style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w900,
+                            color: UellowColors.darkBrown)),
+                    if (locLine.isNotEmpty) ...[
+                      const SizedBox(height: 2),
                       Row(children: [
-                        const Icon(Icons.place_rounded, size: 14,
-                            color: Color(0xFF5C3A12)),
-                        const SizedBox(width: 4),
-                        Flexible(child: Text(shortLoc, maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF5C3A12)))),
+                        const Icon(Icons.place_rounded,
+                            size: 12, color: UellowColors.muted),
+                        const SizedBox(width: 3),
+                        Flexible(
+                            child: Text(locLine,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 11, color: UellowColors.muted))),
                       ]),
                     ],
                   ])),
-                  const Icon(Icons.chevron_left_rounded,
-                      color: Color(0xFFE0A800), size: 26),
+              const SizedBox(width: 8),
+              // شارة «متوفر الآن»
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                    color: const Color(0xFFE7F7ED),
+                    borderRadius: BorderRadius.circular(999)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                      width: 6,
+                      height: 6,
+                      decoration: const BoxDecoration(
+                          color: Color(0xFF1C7A46), shape: BoxShape.circle)),
+                  const SizedBox(width: 5),
+                  Text(ar ? 'متوفر الآن' : 'In stock',
+                      style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF1C7A46))),
                 ]),
               ),
-            ),
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_left_rounded,
+                  color: Color(0xFFC7BFB0), size: 22),
+            ]),
           ),
         ),
       ),
     );
   }
 }
-
 void _showShowroomSheet(
     BuildContext context, UellowPickupLocation loc, bool ar) {
   showModalBottomSheet(
