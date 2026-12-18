@@ -505,14 +505,53 @@ class _ShipmentCard extends StatelessWidget {
 // v2026-12-16 — زر «ادفع الآن بالبطاقة» لطلب الاستلام غير المدفوع. يبدأ دفع
 // UPayments المستضاف (بطاقة/كي نت/Apple Pay — بلا تقسيط ولا كاش) ثم يتحقّق من
 // الحالة فعليًا من الخادم ويُحدّث الشاشة.
-// شيت اختيار وسيلة الدفع لطلب استلام قائم — بطاقة/كي نت/Apple/Google
+// علامة الدفع الأصلية (نفس علامات شاشة الدفع): كي نت/فيزا+ماستر/أبل/جوجل.
+Widget _payMark(String code) {
+  switch (code) {
+    case 'knet':
+      return Image.asset('assets/images/pay_knet.png',
+          height: 22, fit: BoxFit.contain);
+    case 'card':
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        const Text('VISA',
+            style: TextStyle(
+                color: Color(0xFF1A1F71),
+                fontWeight: FontWeight.w900,
+                fontStyle: FontStyle.italic,
+                fontSize: 15)),
+        const SizedBox(width: 6),
+        SizedBox(width: 26, height: 16, child: Stack(children: [
+          const Positioned(left: 0, child: CircleAvatar(radius: 8,
+              backgroundColor: Color(0xFFEB001B))),
+          Positioned(left: 10, child: CircleAvatar(radius: 8,
+              backgroundColor: const Color(0xFFF79E1B).withValues(alpha: 0.9))),
+        ])),
+      ]);
+    case 'apple_pay':
+      return Row(mainAxisSize: MainAxisSize.min, children: const [
+        Icon(Icons.apple, size: 21, color: Colors.black),
+        Text(' Pay', style: TextStyle(color: Colors.black,
+            fontWeight: FontWeight.w800, fontSize: 15)),
+      ]);
+    case 'google_pay':
+      return Row(mainAxisSize: MainAxisSize.min, children: const [
+        Text('G', style: TextStyle(color: Color(0xFF4285F4),
+            fontWeight: FontWeight.w900, fontSize: 17)),
+        Text(' Pay', style: TextStyle(color: Color(0xFF5F6368),
+            fontWeight: FontWeight.w800, fontSize: 15)),
+      ]);
+  }
+  return const Icon(Icons.credit_card, size: 20, color: Color(0xFF3E3020));
+}
+
+// شيت اختيار وسيلة الدفع لطلب قائم — بطاقة/كي نت/Apple/Google بعلاماتها الأصلية
 // (التقسيط والكاش مستبعدان بالكامل).
 Future<String?> _pickPayMethod(BuildContext context, bool ar) async {
   final opts = <List<String>>[
-    ['card', ar ? 'بطاقة' : 'Card', '\u{1F4B3}'],
-    ['knet', ar ? 'كي نت' : 'KNET', '\u{1F7E6}'],
-    if (Platform.isIOS) ['apple_pay', 'Apple Pay', '\u{1F34E}'],
-    if (Platform.isAndroid) ['google_pay', 'Google Pay', 'G'],
+    ['card', ar ? 'بطاقة ائتمان' : 'Credit card'],
+    ['knet', ar ? 'كي نت' : 'KNET'],
+    if (Platform.isIOS) ['apple_pay', 'Apple Pay'],
+    if (Platform.isAndroid) ['google_pay', 'Google Pay'],
   ];
   return showModalBottomSheet<String>(
     context: context,
@@ -535,7 +574,7 @@ Future<String?> _pickPayMethod(BuildContext context, bool ar) async {
             const SizedBox(height: 4),
             Text(
                 ar
-                    ? 'بلا تقسيط · بلا دفع عند الاستلام'
+                    ? 'بلا تقسيط · بلا دفع نقدًا عند الاستلام'
                     : 'No installments · no cash on delivery',
                 style: const TextStyle(fontSize: 11.5, color: Colors.black54)),
             const SizedBox(height: 12),
@@ -551,8 +590,12 @@ Future<String?> _pickPayMethod(BuildContext context, bool ar) async {
                     child: Container(
                       padding: const EdgeInsets.all(14),
                       child: Row(children: [
-                        Text(op[2], style: const TextStyle(fontSize: 20)),
-                        const SizedBox(width: 12),
+                        SizedBox(
+                            width: 56,
+                            child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: _payMark(op[0]))),
+                        const SizedBox(width: 10),
                         Expanded(
                             child: Text(op[1],
                                 style: const TextStyle(
@@ -568,7 +611,6 @@ Future<String?> _pickPayMethod(BuildContext context, bool ar) async {
     ),
   );
 }
-
 class _PickupPayButton extends StatefulWidget {
   const _PickupPayButton(
       {required this.order, required this.ar, required this.onPaid});
